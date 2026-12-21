@@ -4,9 +4,10 @@ import { avg, compact, int, sar } from "../../domain/format";
 import type { DayRow } from "../../domain/engine/limits";
 import { COLOR_OF } from "./primitives";
 
-const C = { primary: "#126e5c", grid: "#e8eef0", axis: "#64748b", ink: "#1e293b", rush: "#d97706", limit: "#1e293b", forecast: "#5aa894", ceiling: "#b7791f" };
+/** Chart colours are CSS variables (src/styles/app.css), so the charts follow light and dark mode. */
+const C = { primary: "var(--chart-primary)", grid: "var(--chart-grid)", axis: "var(--chart-axis)", ink: "var(--chart-ink)", rush: "var(--chart-rush)", limit: "var(--chart-ink)", forecast: "var(--chart-forecast)", ceiling: "var(--chart-ceiling)" };
 
-function useWidth(min = 320) {
+function useWidth(min = 220) {
   const ref = useRef<HTMLDivElement>(null), [w, setW] = useState(800);
   useLayoutEffect(() => {
     const f = () => ref.current && setW(Math.max(min, ref.current.clientWidth));
@@ -49,9 +50,9 @@ export function TrendChart({ rows, limits, unitLabel }: { rows: DayRow[]; limits
         {Array.from({ length: last }, (_, i) => i + 1).filter((d) => last <= 10 || d === 1 || d % 5 === 0).map((d) => <text key={d} x={X(d)} y={H - 8} textAnchor="middle" fontSize="12" fill={C.axis}>{shortDay(d)}</text>)}
         <path d={limPath.join("")} fill="none" stroke={C.limit} strokeWidth="1.5" strokeDasharray="5 4" />
         <path d={pts.map((r, i) => (i ? "L" : "M") + X(r.day) + " " + Y(r.cum as number)).join("")} fill="none" stroke={C.primary} strokeWidth="2.2" strokeLinejoin="round" />
-        {hr && <line x1={X(h!)} x2={X(h!)} y1={T} y2={H - B} stroke="#94a3b8" />}
-        {hr && hr.cum != null && <circle cx={X(h!)} cy={Y(hr.cum)} r="5" fill={C.primary} stroke="#fff" strokeWidth="2" />}
-        <circle cx={X(end.day)} cy={Y(end.cum as number)} r="4.5" fill={C.primary} stroke="#fff" strokeWidth="2" />
+        {hr && <line x1={X(h!)} x2={X(h!)} y1={T} y2={H - B} stroke="var(--chart-cursor)" />}
+        {hr && hr.cum != null && <circle cx={X(h!)} cy={Y(hr.cum)} r="5" fill={C.primary} stroke="var(--chart-ring)" strokeWidth="2" />}
+        <circle cx={X(end.day)} cy={Y(end.cum as number)} r="4.5" fill={C.primary} stroke="var(--chart-ring)" strokeWidth="2" />
         <text x={Math.min(X(end.day) + 10, w - R + 8)} y={Y(end.cum as number) - 8} fontSize="12.5" fontWeight="700" fill={C.ink}>{avg(end.cum)}</text>
         {lim != null && <text x={w - R + 8} y={Y(lim) + 14} fontSize="12.5" fill={C.axis}>Limit {int(lim)}</text>}
       </svg>
@@ -76,9 +77,9 @@ export function DayBars({ rows, mode, unitLabel, onDay }: { rows: DayRow[]; mode
           const x = L + slot * i + (slot - bw) / 2, y = Y(get(r));
           return (
             <g key={r.day} onMouseEnter={() => setH(r.day)} onClick={() => onDay?.(r.day)} style={{ cursor: onDay ? "pointer" : "default" }}>
-              <rect x={L + slot * i} y={T} width={slot} height={H - T} fill={h === r.day ? "#f1f7f5" : "transparent"} />
+              <rect x={L + slot * i} y={T} width={slot} height={H - T} fill={h === r.day ? "var(--chart-hover)" : "transparent"} />
               {get(r) > 0 && <rect x={x} y={y} width={bw} height={Math.max(1, H - B - y)} rx="4" fill={r.rush ? C.rush : C.primary} />}
-              {r.rush && <text x={x + bw / 2} y={y - 6} textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#b45309">Busy day</text>}
+              {r.rush && <text x={x + bw / 2} y={y - 6} textAnchor="middle" fontSize="11.5" fontWeight="700" fill="var(--chart-rush-ink)">Busy day</text>}
               {(n <= 10 || r.day === 1 || r.day % 5 === 0) && <text x={x + bw / 2} y={H - 8} textAnchor="middle" fontSize="12" fill={C.axis}>{shortDay(r.day)}</text>}
             </g>
           );
@@ -147,7 +148,7 @@ export function CeilingChart({ actual, forecast, forecast2, labels, day }: { act
         {dots.map(({ p, i }) => <g key={i}><circle cx={X(i)} cy={Y(p.cap)} r="3.5" fill={C.ceiling} /><circle cx={X(i)} cy={Y(p.c)} r="3.5" fill={C.primary} /></g>)}
         {forecast.length > 0 && <><path d={path(fc, "cap", actual.length - 1)} fill="none" stroke={C.ceiling} strokeWidth="2" strokeDasharray="6 5" /><path d={path(fc, "c", actual.length - 1)} fill="none" stroke={C.primary} strokeWidth="2" strokeDasharray="6 5" /></>}
         {fc2.length > 1 && <><path d={path(fc2, "cap", actual.length - 1)} fill="none" stroke={C.ceiling} strokeWidth="1.6" strokeDasharray="1.5 4" strokeLinecap="round" opacity=".8" /><path d={path(fc2, "c", actual.length - 1)} fill="none" stroke={C.primary} strokeWidth="1.6" strokeDasharray="1.5 4" strokeLinecap="round" opacity=".8" /></>}
-        <line x1={X(day - 1)} x2={X(day - 1)} y1={T} y2={H - B} stroke="#cbd5e1" strokeDasharray="3 4" />
+        <line x1={X(day - 1)} x2={X(day - 1)} y1={T} y2={H - B} stroke="var(--chart-vline)" strokeDasharray="3 4" />
       </svg>
       <div className="legend"><span><i style={{ background: C.primary }} />Charge</span><span><i style={{ background: C.ceiling }} />Limit total (count × limit)</span>{labels ? <><span>Dashed: {labels[0]}</span>{fc2.length > 1 && <span>Dotted: {labels[1]}</span>}</> : <span>Dashed: forecast</span>}</div>
     </div>
@@ -175,7 +176,7 @@ export function RankedShareBars({ rows, total, unit = "SAR", onPick, top = 8 }: 
     <>
       <div className="bars" style={{ gap: 8 }} role="list" aria-label="Share by category">
         {shown.map((r) => (
-          <div key={r.label} role="listitem" className="brow" style={{ gridTemplateColumns: cols, background: h === r.label ? "#f1f7f5" : undefined, borderRadius: 6 }}
+          <div key={r.label} role="listitem" className="brow" style={{ gridTemplateColumns: cols, background: h === r.label ? "var(--chart-hover)" : undefined, borderRadius: 6 }}
             onMouseEnter={() => setH(r.label)} onMouseLeave={() => setH(null)} title={`${r.label}: ${unit} ${int(r.value)} · ${share(r.value)} of the total${r.sub ? " · " + r.sub : ""}`}>
             <div>{onPick ? <button className="link" onClick={() => onPick(r.label)}>{r.label}</button> : <b>{r.label}</b>}{r.sub && <small>{r.sub}</small>}</div>
             <div className="track"><i style={{ width: (Math.max(0, r.value) / max) * 100 + "%", background: C.primary, borderRadius: "0 4px 4px 0" }} /></div>

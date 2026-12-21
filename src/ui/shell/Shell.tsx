@@ -5,11 +5,13 @@ import { DIM, MONTH, fmtDay, iso, isoToDay, shortDay } from "../../domain/calend
 import { GROUP_LABEL, LIMIT_GROUPS } from "../../domain/constants";
 import { SCREENS, type ScreenId } from "../../domain/permissions";
 import type { LimitGroup } from "../../domain/types";
-import type { NavigationItem } from "../../navigation";
+import { GROUP_META, type NavigationItem } from "../../navigation";
 import { useData } from "../../state/AppStore";
 import { Icon } from "../icons";
 import { AlertTypeChip, Button, Crumbs, Field, HeadContext, Modal, Segmented, Select, type HeadInfo } from "../components/primitives";
 import { DateInput } from "../components/pickers";
+import { useTheme } from "../theme";
+import { useStackedTables } from "../stackTables";
 
 /**
  * Application shell in the Talent Acquisition layout: glass top bar with the section-menu button
@@ -21,31 +23,37 @@ export function Shell({ children }: { children: ReactNode }) {
   const [navOpen, setNavOpen] = useState(true);
   // The page's title and parent page, handed over by its PageHead; until then the screen's own name.
   const [head, setHead] = useState<HeadInfo>(null);
+  const { theme, toggle } = useTheme();
+  useStackedTables();
   const initials = c.userName.replace(/\(.*\)/, "").split(/[ ·]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
   return (
     <HeadContext.Provider value={setHead}>
     <div className="stage">
       <header className="topbar">
         <div className="topbar-title">
-          <button type="button" className="icon-btn" aria-controls="app-nav" aria-expanded={navOpen}
+          <button type="button" className="icon-btn menu-toggle" aria-controls="app-nav" aria-expanded={navOpen}
             aria-label={navOpen ? "Hide sections menu" : "Show sections menu"} title={navOpen ? "Hide sections menu" : "Show sections menu"}
             onClick={() => setNavOpen(!navOpen)}>
             <Icon name="menu" size={20} strokeWidth={1.5} />
           </button>
-          {/* Back sits with the title it returns from, not on a row of its own above the page. */}
-          {c.backLabel && <button type="button" className="icon-btn back-btn" aria-label={`Back to ${c.backLabel}`} title={`Back to ${c.backLabel}`} onClick={c.back}><Icon name="chevronLeft" size={20} /></button>}
           <div className="topbar-heading">
             <Crumbs title={head?.title ?? SCREENS[c.screen].title} eyebrow={head?.eyebrow} lead={<li className="app"><span title={`${APP.displayName} · ${APP.version}`}>Insurance Limit Control</span></li>} />
             <h1>{head?.title ?? SCREENS[c.screen].title}</h1>
           </div>
         </div>
         <div className="top-right">
+          <button type="button" role="switch" aria-checked={theme === "dark"} className="theme-switch" data-theme-toggle onClick={toggle} aria-label="Dark mode" title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>
+            <span className="ts-knob" aria-hidden="true" />
+            <span className="ts-ico ts-sun" aria-hidden="true"><Icon name="sun" size={17} strokeWidth={1.7} /></span>
+            <span className="ts-ico ts-moon" aria-hidden="true"><Icon name="moon" size={17} strokeWidth={1.7} /></span>
+          </button>
           {c.perms.screens.includes("alerts") && <Notifications />}
-          <div className="profile-chip" title={c.role.label}><span className="avatar">{initials}</span><div><b>{c.userName}</b><span>{c.role.buId ? c.names.bu(c.role.buId) : "All business units"}</span></div></div>
+          <div className="profile-chip" title={`${c.role.label} · ${c.role.buId ? c.names.bu(c.role.buId) : "All business units"}`}><span className="avatar">{initials}</span><div><b>{c.userName}</b><span>{c.userSub ?? (c.role.buId ? c.names.bu(c.role.buId) : "All business units")}</span></div></div>
         </div>
       </header>
       <div className={"app-layout" + (navOpen ? "" : " is-nav-closed")}>
         {navOpen && <SideNav />}
+        <BottomNav />
         <main className="content" id="main">
           <ContextBar />
 
@@ -96,6 +104,84 @@ function Notifications() {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Phones: the sections sit in a bar at the bottom of the screen, where a thumb reaches. The first four screens get a button each
+ * (five when that is all there is); the rest, and Test tools, are under "More". The side navigation is hidden on phones (app.css).
+ */
+function BottomNav() {
+  const c = useData();
+  const [more, setMore] = useState(false);
+  const [tools, setTools] = useState(false);
+  const items = c.navigation;
+  const slots = items.length > 5 ? 4 : items.length;
+  const main = items.slice(0, slots), rest = items.slice(slots);
+  const hasMore = rest.length > 0 || c.testTools;
+  const inMore = rest.some((i) => i.id === c.screen);
+  useEffect(() => { setMore(false); }, [c.screen]);
+  useEffect(() => {
+    if (!more) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMore(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [more]);
+  const open = (item: NavigationItem) => (e: React.MouseEvent) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    setMore(false);
+    c.go(item.id as ScreenId, true);
+  };
+  const badge = (i: NavigationItem) => i.badge && <b className={"bnav-badge " + i.badge.tone}>{i.badge.count}</b>;
+  let lastGroup = "";
+  return (
+    <>
+      {tools && <TestTools onClose={() => setTools(false)} />}
+      {more && <div className="bnav-scrim" onClick={() => setMore(false)} />}
+      {more && (
+        <div className="bnav-sheet" role="menu" aria-label="More sections">
+          {rest.map((i) => {
+            const head = i.group !== lastGroup ? GROUP_META[i.group].label : "";
+            lastGroup = i.group;
+            return (
+              <div key={i.id}>
+                {head && <p className="bnav-group">{head}</p>}
+                <a href={i.href} role="menuitem" className={"bnav-row" + (c.screen === i.id ? " on" : "")} aria-current={c.screen === i.id ? "page" : undefined} onClick={open(i)}>
+                  <Icon name={i.icon} size={20} strokeWidth={1.5} /><span>{i.title}</span>{badge(i)}
+                </a>
+              </div>
+            );
+          })}
+          {c.testTools && (
+            <div>
+              <p className="bnav-group">Development</p>
+              <button type="button" role="menuitem" className="bnav-row" onClick={() => { setMore(false); setTools(true); }}>
+                <Icon name="flow" size={20} strokeWidth={1.5} /><span>Test tools</span><b className="bnav-badge count">{c.live ? "Live" : "Mock"}</b>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      <nav className="bnav" aria-label="Sections">
+        {main.map((i) => {
+          const on = c.screen === i.id;
+          return (
+            <a key={i.id} href={i.href} className={"bnav-item" + (on ? " on" : "")} aria-current={on ? "page" : undefined} onClick={open(i)}
+              aria-label={i.badge ? `${i.title}, ${i.badge.count} ${i.badge.tone === "danger" ? "to acknowledge" : "unmapped codes"}` : undefined}>
+              <span className="bnav-ico"><Icon name={i.icon} size={22} strokeWidth={1.5} />{badge(i)}</span>
+              <span className="bnav-label">{i.title}</span>
+            </a>
+          );
+        })}
+        {hasMore && (
+          <button type="button" className={"bnav-item" + (more || inMore ? " on" : "")} aria-expanded={more} aria-haspopup="menu" onClick={() => setMore(!more)}>
+            <span className="bnav-ico"><Icon name="more" size={22} strokeWidth={3} />{!more && rest.some((i) => i.badge) && <b className="bnav-badge count">{rest.reduce((n, i) => n + (i.badge?.count || 0), 0)}</b>}</span>
+            <span className="bnav-label">More</span>
+          </button>
+        )}
+      </nav>
+    </>
   );
 }
 
@@ -163,6 +249,9 @@ function SideNav() {
 /** Account, BU, department group and as-of day. The Overview can show "All"; other screens need one rule. */
 function ContextBar() {
   const c = useData();
+  // Phones: the account, business unit and department fold into one summary row (app.css); this opens them.
+  const [open, setOpen] = useState(false);
+  useEffect(() => { setOpen(false); }, [c.screen]);
   const s = c.screen, wide = s === "overview" || s === "portfolio";
   // Settings screens have no filter bar.
   if (s === "rules" || s === "subscriptions" || s === "settings" || s === "activity" || s === "mapping") return null;
@@ -173,16 +262,28 @@ function ContextBar() {
     if (v !== "All") { const n = { ...c.sel, [k]: v }; c.select(n.accountId, n.buId, n.group as LimitGroup); }
   };
   const shownBu = c.role.buId || (wide ? c.ov.buId : c.sel.buId);
+  const accountId = wide ? c.ov.accountId : c.sel.accountId, groupId = wide ? c.ov.group : c.sel.group;
   return (
     <>
-    <div className="ctx">
+    <div className={"ctx" + (open ? " ctx-open" : "")}>
+      <button type="button" className="ctx-summary" aria-expanded={open} aria-controls="ctx-fields" onClick={() => setOpen(!open)}>
+        <Icon name="filter" size={18} strokeWidth={1.6} />
+        <span className="ctx-text">{[
+          s !== "alerts" || c.perms.insurance ? (accountId === "All" ? "All accounts" : c.names.account(accountId)) : "",
+          shownBu === "All" ? "All BUs" : c.names.bu(shownBu),
+          groupId === "All" ? "All departments" : GROUP_LABEL[groupId as LimitGroup],
+        ].filter(Boolean).join(" · ")}</span>
+        <Icon name={open ? "chevronUp" : "chevronDown"} size={16} />
+      </button>
+      <div className="ctx-fields" id="ctx-fields">
       {s !== "alerts" || c.perms.insurance ? (
-        <Select label="Account" value={wide ? c.ov.accountId : c.sel.accountId} onChange={(v) => pick("accountId", v)} options={(wide ? [["All", "All accounts"] as [string, string]] : []).concat(accts.map((a) => [a.id, a.name] as [string, string]))} />
+        <Select label="Account" search value={wide ? c.ov.accountId : c.sel.accountId} onChange={(v) => pick("accountId", v)} options={(wide ? [["All", "All accounts"] as [string, string]] : []).concat(accts.map((a) => [a.id, a.name] as [string, string]))} />
       ) : null}
       <Select label="Business unit" value={c.role.buId || (wide ? c.ov.buId : c.sel.buId)} disabled={!!c.role.buId} onChange={(v) => pick("buId", v)} options={(wide ? [["All", "All business units"] as [string, string]] : []).concat(c.buChoices.map((b) => [b.id, b.name] as [string, string]))} />
       <Field label="Department" float="fixed">
         <Segmented label="Department" value={wide ? c.ov.group : c.sel.group} onChange={(v) => pick("group", v)} options={((wide ? [["All", "All"]] : []) as [LimitGroup | "All", string][]).concat(LIMIT_GROUPS.map((g) => [g, GROUP_LABEL[g]] as [LimitGroup | "All", string]))} />
       </Field>
+      </div>
       <AsOf />
       {c.source === "snapshot"
         ? null

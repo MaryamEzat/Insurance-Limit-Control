@@ -12,6 +12,7 @@ npm run dev          # http://localhost:3000, mock data, no sign-in needed
 npm run test:calc    # calculation checks: confirmed rules and Phase 1 subscription rules (35) + Synapse V7 reproduction (20)
 npm run e2e          # browser smoke test of the main journeys (needs npm run dev running; ILC_URL=http://localhost:PORT/ for another port)
 npm run build        # type-check + production build into dist/
+npm run build:prototype  # ONE html file with dummy data only, for the UI/UX team: dist-prototype/Insurance-Limit-Control-UX-prototype.html
 npm start            # vite + `pa app run` (Code App host, needed for real Dataverse calls)
 ```
 

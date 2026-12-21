@@ -9,12 +9,12 @@ import { useMemo, useState, type ReactNode } from "react";
 import { fmtISO } from "../../../domain/calendar";
 import { FIELD, GROUP_LABEL, GROUP_UNIT, LIMIT_GROUPS, TEAMS } from "../../../domain/constants";
 import { overlap } from "../../../domain/engine/limits";
-import { SOURCE_BU } from "../../../domain/engine/snapshots";
 import { codeRegistry, validateDotcareCode } from "../../../domain/engine/mapping";
 import type { Account, ActionType, ActivityEvent, BuMapping, CareUnit, DepartmentMapping, DotcareCodeType, GeneralSettings, LimitGroup, LimitRule, ScopeField, ThresholdDefaults } from "../../../domain/types";
 import { useData, type LogChange, type SetupOp } from "../../../state/AppStore";
 import { Button, Errors, Field, Modal, NumberInput, Select, TextInput } from "../../components/primitives";
 import { DateInput } from "../../components/pickers";
+import { useAccountLookup } from "./useAccountLookup";
 import { asNum, FormSummary, isNum, NOT_TYPED, numberError, useFormErrors, type FormErrors, type Rules } from "../../components/validation";
 
 const yn = (v: boolean) => (v ? "Yes" : "No");
@@ -160,13 +160,17 @@ const thresholdRules = (f: ThresholdDefaults): Rules => {
  * Rules are never deleted: to end one, set Valid to. No reason field: the Activity log keeps old and new values.
  */
 export function RuleForm({ rec, preset, onClose }: { rec?: LimitRule; preset?: { accountId: string; buId: string; group: LimitGroup }; onClose: () => void }) {
-  const c = useData(), s = c.data.setup;
-  const [f, setF] = useState<LimitRule>(rec || { id: nextId(s.rules, "LR-"), accountId: preset?.accountId ?? s.accounts[0]?.id ?? "", buId: preset && preset.buId !== SOURCE_BU.id ? preset.buId : "All", group: preset?.group ?? "OPD_ER", limit: NOT_TYPED, ...s.defaults, from: "2026-12-01", to: "", status: "Active" });
+  const c = useData(), s = c.data.setup, acct = useAccountLookup();
+  // Every company is held to the same limit in all its hospitals, so a new rule is always for ALL business units and the form
+  // has no Business unit field. To bring per-unit limits back, put the field back and use `preset?.buId` here.
+  // A rule that already belongs to one business unit (set up in Dataverse) still shows the field, so it is never changed unseen.
+  const showBu = !!rec && rec.buId !== "All";
+  const [f, setF] = useState<LimitRule>(rec || { id: nextId(s.rules, "LR-"), accountId: preset?.accountId ?? s.accounts[0]?.id ?? "", buId: "All", group: preset?.group ?? "OPD_ER", limit: NOT_TYPED, ...s.defaults, from: "2026-12-01", to: "", status: "Active" });
   const ov = f.from ? overlap(s, f, rec?.id) : null;
-  const ovMsg = ov && (ov.buId === f.buId ? "Another rule already covers these dates. Set its Valid to first." : `Rule ${ov.id} is for ${ov.buId === "All" ? "all business units" : c.names.bu(ov.buId)} and covers the same dates. A rule for all business units cannot run alongside a rule for one business unit. Set its Valid to first, or choose the same business unit.`);
+  const ovMsg = ov && (ov.buId === f.buId ? "Another rule already covers these dates. Set its Valid to first." : `Rule ${ov.id} is for ${ov.buId === "All" ? "all business units" : c.names.bu(ov.buId)} and covers the same dates. A rule for all business units cannot run alongside a rule for one business unit. Set its Valid to first${showBu ? ", or choose the same business unit" : ""}.`);
   // The end of a rule cannot be before its start.
   const backwards = !!f.from && !!f.to && f.to < f.from;
-  const name = `${c.names.account(f.accountId)} · ${f.buId === "All" ? "All business units" : c.names.bu(f.buId)} · ${GROUP_LABEL[f.group]}`;
+  const name = `${acct.nameOf(f.accountId)} · ${f.buId === "All" ? "All business units" : c.names.bu(f.buId)} · ${GROUP_LABEL[f.group]}`;
   return (
     <SetupForm title={rec ? `Edit limit rule ${rec.id}` : "Add rule"} saveLabel="Save rule" table="Limit rule" record={`${f.id} ${name}`} old={rec} next={f} onClose={onClose}
       labels={{ accountId: "Account", buId: "Business unit", group: "Limit group", limit: "Limit per patient or night (SAR)", amber: "Warning from (% of limit)", red: "Over limit from (% of limit)", min: "Patients or nights needed for a status", rush: "Busy day above (% of a normal day)", from: "Valid from", to: "Valid to" }}
@@ -179,9 +183,10 @@ export function RuleForm({ rec, preset, onClose }: { rec?: LimitRule; preset?: {
       }}
       ops={() => [{ kind: "upsert", collection: "rules", record: f }]}>
       {(v) => <>
-        <Select label="Account" value={f.accountId} onChange={(x) => setF({ ...f, accountId: x })} options={s.accounts.map((a) => [a.id, a.name] as [string, string])} {...v.f("account")} />
-        <Select label="Business unit" value={f.buId} onChange={(x) => setF({ ...f, buId: x })} options={[["All", c.live ? "All business units (ALL)" : "All business units"] as [string, string]].concat((c.live ? c.data.units : c.data.bus).map((b) => [b.id, b.name] as [string, string]))}
-          hint={c.live ? (f.buId === "All" ? "ALL applies to any business unit." : "A rule for one business unit judges the snapshot rows of that unit.") : "ALL applies to any business unit and cannot overlap a rule for one business unit."} onBlur={() => v.touch("bu")} />
+        <Select label="Account" search searchLabel={acct.remote ? "Search all accounts" : "Search"} onSearch={acct.onSearch} emptyText={acct.emptyText} wide={!showBu} value={f.accountId} onChange={(x) => setF({ ...f, accountId: x })} options={acct.accounts.map((a) => [a.id, a.name] as [string, string])}
+          hint={acct.remote ? "Type to search every account. An account joins the other screens once it has a rule." : undefined} {...v.f("account")} />
+        {showBu && <Select label="Business unit" value={f.buId} onChange={(x) => setF({ ...f, buId: x })} options={[["All", c.live ? "All business units (ALL)" : "All business units"] as [string, string]].concat((c.live ? c.data.units : c.data.bus).map((b) => [b.id, b.name] as [string, string]))}
+          hint={c.live ? (f.buId === "All" ? "ALL applies to any business unit." : "A rule for one business unit judges the snapshot rows of that unit.") : "ALL applies to any business unit and cannot overlap a rule for one business unit."} onBlur={() => v.touch("bu")} />}
         <Field wide label="Limit group"><div className="checks" role="radiogroup" aria-label="Limit group">{LIMIT_GROUPS.map((g) => <label key={g} className="check"><input type="radio" name="limit-group" checked={f.group === g} onChange={() => { v.touch("group"); setF({ ...f, group: g }); }} />{g === "OPD_ER" ? "OPD & ER (one shared limit, per unique patient)" : `${GROUP_LABEL[g]} (own limit, per patient-night)`}</label>)}</div></Field>
         <NumberInput label="Limit per patient or night (SAR)" hint={GROUP_UNIT[f.group] === "night" ? `Per ${GROUP_LABEL[f.group]} patient-night` : "Per unique patient across OPD and ER"} value={f.limit} step={0.01} onChange={(x) => setF({ ...f, limit: asNum(x) })} {...v.f("limit")} />
         <NumberInput label="Patients or nights needed for a status" hint="Below this, the status shows Not enough data." value={f.min} onChange={(x) => setF({ ...f, min: asNum(x) })} {...v.f("min")} />

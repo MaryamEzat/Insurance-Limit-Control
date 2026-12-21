@@ -27,6 +27,7 @@ import { isoToDay } from "../../domain/calendar";
 import { summaryTypeAt } from "../../domain/constants";
 import type { Account, ActionType, AlertSubscription, DepartmentMapping, DuplicateCodeAttempt, GeneralSettings, LimitRule, Scope, ScopeField, Setup, ThresholdDefaults } from "../../domain/types";
 import { Cr301_accountsService } from "../../generated/services/Cr301_accountsService";
+import type { Cr301_accounts } from "../../generated/models/Cr301_accountsModel";
 import { Ilc_actiontypesService } from "../../generated/services/Ilc_actiontypesService";
 import { Ilc_alertsubscriptionsService } from "../../generated/services/Ilc_alertsubscriptionsService";
 import { Ilc_subscriptionrecipientsService } from "../../generated/services/Ilc_subscriptionrecipientsService";
@@ -48,7 +49,9 @@ import { NotConnectedError } from "./notConnected";
 
 /** The entity set of the Account table, used to write the Account lookup of a rule or a subscription. */
 const ACCOUNT_ENTITY_SET = "cr301_accounts";
-/** OData filter that keeps only the accounts the app loads (the Account table has about 11,900 rows). */
+const ACCOUNT_SELECT = ["cr301_accountid", "cr301_acccountname", "cr301_accountcode", "statecode"];
+const toAccount = (r: Pick<Cr301_accounts, "cr301_accountid" | "cr301_acccountname" | "cr301_accountcode" | "statecode">): Account => ({ id: r.cr301_accountid, name: text(r.cr301_acccountname), dotcareCode: text(r.cr301_accountcode), active: r.statecode === ACCOUNT_ACTIVE, ownerTeam: "Insurance" });
+/** OData filter that keeps only the accounts the app loads by name (the Account table has about 11,900 rows). */
 const ACCOUNT_FILTER = LIVE_ACCOUNT_NAMES.map((n) => `cr301_acccountname eq '${n.replace(/'/g, "''")}'`).join(" or ");
 
 /** The old text code of "all business units" in ilc_businessunitcode. It is only read (such a rule counts as all business units). */
@@ -102,7 +105,7 @@ export class DataverseSetupRepository implements SetupRepository {
 
   private async read(): Promise<Setup> {
     const [accountRows, ruleRows, deptRows, typeRows, settingRows, subRows, recipientRows] = await Promise.all([
-      readAll("Accounts", (o) => Cr301_accountsService.getAll(o), { select: ["cr301_accountid", "cr301_acccountname", "cr301_accountcode", "statecode"], filter: ACCOUNT_FILTER, orderBy: ["cr301_acccountname"] }),
+      readAll("Accounts", (o) => Cr301_accountsService.getAll(o), { select: ACCOUNT_SELECT, filter: ACCOUNT_FILTER, orderBy: ["cr301_acccountname"] }),
       readAll("Limit rules", (o) => Ilc_limitrulesService.getAll(o), { select: ["ilc_limitruleid", "ilc_limitrulename", "_ilc_account_value", "_ilc_businessunit_value", "ilc_businessunitcode", "ilc_limitgroup", "ilc_limitamount", "ilc_amberatpercent", "ilc_redatpercent", "ilc_minimumsample", "ilc_rushdaythresholdpercent", "ilc_effectivefrom", "ilc_effectiveto", "statecode"] }),
       readAll("Department groups", (o) => Ilc_departmentgroupsService.getAll(o), { select: ["ilc_departmentgroupid", "ilc_dotcaredepartmentcode", "ilc_limitgroup", "statecode"] }),
       readAll("Action types", (o) => Ilc_actiontypesService.getAll(o), { select: ["ilc_actiontypeid", "ilc_name", "ilc_ownerteam", "ilc_levels", "ilc_direction", "ilc_defaultduedays", "ilc_active", "statecode"] }),
@@ -119,14 +122,22 @@ export class DataverseSetupRepository implements SetupRepository {
     const recipientPeople = await readUsersById([...new Set(recipientRows.map((r) => r._ilc_recipient_value || ""))]);
     const notes: string[] = [];
 
-    const accounts: Account[] = accountRows.map((r) => ({ id: r.cr301_accountid, name: text(r.cr301_acccountname), dotcareCode: text(r.cr301_accountcode), active: r.statecode === ACCOUNT_ACTIVE, ownerTeam: "Insurance" }));
+    // Dataverse compares text without regard to letter case, so the filter above also returns "BUPA" for "bupa". Keep only the exact names.
+    const named = accountRows.filter((r) => LIVE_ACCOUNT_NAMES.includes(text(r.cr301_acccountname).trim()));
+    // Every other account that a rule or a subscription points at is loaded too (that is how an account chosen in Add rule joins the app).
+    // The copies the filter above turned away stay out.
+    const skip = new Set(accountRows.map((r) => r.cr301_accountid)), have = new Set(named.map((r) => r.cr301_accountid));
+    const used = [...new Set([...ruleRows.map((r) => r._ilc_account_value), ...subRows.map((r) => r._ilc_account_value)])].filter((id): id is string => isGuid(id) && !have.has(id) && !skip.has(id));
+    const usedRows: Cr301_accounts[] = [];
+    for (let i = 0; i < used.length; i += 40) usedRows.push(...await readAll("Accounts used by rules and subscriptions", (o) => Cr301_accountsService.getAll(o), { select: ACCOUNT_SELECT, filter: used.slice(i, i + 40).map((id) => `cr301_accountid eq ${id}`).join(" or ") }));
+    const accounts: Account[] = [...named, ...usedRows].map(toAccount).sort((a, b) => a.name.localeCompare(b.name));
     const accountIds = new Set(accounts.map((a) => a.id));
 
     const rules: LimitRule[] = [];
     ruleRows.forEach((r) => {
       const id = this.ruleIds.show(r.ilc_limitruleid, r.ilc_limitrulename);
       const group = RULE_GROUP.value(r.ilc_limitgroup), buId = r._ilc_businessunit_value || "All", legacyCode = text(r.ilc_businessunitcode).trim(), from = dateOnly(r.ilc_effectivefrom), accountId = r._ilc_account_value || "";
-      const missing = [!group && "Limit group", !r._ilc_businessunit_value && !!legacyCode && !ALL_CODES.includes(legacyCode.toUpperCase()) && `a business unit (the old code ${legacyCode} is no longer used)`, !from && "Valid from", !(num(r.ilc_limitamount) > 0) && "Limit", !accountId && "Account", accountId && !accountIds.has(accountId) && `a loaded account (the app loads only ${LIVE_ACCOUNT_NAMES.join(", ")} for now)`].filter(Boolean);
+      const missing = [!group && "Limit group", !r._ilc_businessunit_value && !!legacyCode && !ALL_CODES.includes(legacyCode.toUpperCase()) && `a business unit (the old code ${legacyCode} is no longer used)`, !from && "Valid from", !(num(r.ilc_limitamount) > 0) && "Limit", !accountId && "Account", accountId && !accountIds.has(accountId) && `a loaded account (the app loads ${LIVE_ACCOUNT_NAMES.join(", ")} and any account that has a rule or a subscription)`].filter(Boolean);
       if (missing.length || !group || !from) { notes.push(`Limit rule ${id} is not shown: ${missing.join(", ")} ${missing.length > 1 ? "are" : "is"} missing.`); return; }
       rules.push({
         id, accountId, buId, group, limit: num(r.ilc_limitamount),
@@ -210,6 +221,14 @@ export class DataverseSetupRepository implements SetupRepository {
       case "subscriptions": return this.created(this.subscriptionIds, await this.saveSubscription(record as AlertSubscription));
       default: throw new NotConnectedError(collection === "buMappings" ? "Business unit codes" : "Care units", "They have no Dataverse table yet, so they cannot be saved.");
     }
+  }
+
+  /** Part of a name, in the whole Account table: active accounts only, 25 at most, two letters at least. */
+  async searchAccounts(typed: string): Promise<Account[]> {
+    const t = typed.trim();
+    if (t.length < 2) return [];
+    const r = await Cr301_accountsService.getAll({ select: ACCOUNT_SELECT, filter: `statecode eq ${ACCOUNT_ACTIVE} and contains(cr301_acccountname,'${t.replace(/'/g, "''")}')`, orderBy: ["cr301_acccountname"], top: 25 });
+    return must("Account search", r).map(toAccount);
   }
 
   /** The Account table belongs to other apps too: this app only reads it. */

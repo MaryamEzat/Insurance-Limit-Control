@@ -20,7 +20,7 @@ import { DataverseChargeSnapshotRepository } from "./dataverse/chargeSnapshotsDa
 import { DataverseOperationsRepository } from "./dataverse/operationsDataverse";
 import { DataverseReferenceRepository } from "./dataverse/referenceDataverse";
 import { DataverseSetupRepository } from "./dataverse/setupDataverse";
-import { DataverseUserRepository } from "./dataverse/userDataverse";
+import { DataverseUserRepository, signedInProfile } from "./dataverse/userDataverse";
 import { NotConnectedError } from "./dataverse/notConnected";
 import { createMockRepositories } from "./mock/mockRepositories";
 import { SCENARIOS, type ScenarioDef } from "./mock/scenarios";
@@ -50,10 +50,21 @@ export const rolesEnforced = () => ENFORCE_DATAVERSE_ROLES && inPowerAppsHost();
 let hostUser: Promise<CurrentUser> | null = null;
 const dataverseUser: UserRepository = {
   currentUser: () => {
-    if (!hostUser) hostUser = new DataverseUserRepository().currentUser();
+    if (!hostUser) hostUser = new DataverseUserRepository().currentUser().then(async (u) => { const p = await signedInProfile(); return p ? { ...u, jobTitle: p.title, signedIn: true } : u; });
     return hostUser;
   },
 };
+/**
+ * Roles are not enforced yet (src/config/security.ts): inside the Power Apps host everyone is Admin with Test tools. The person is still the one
+ * signed in, so their own name and Job title are shown on the user chip and written to the Activity log.
+ */
+let hostProfile: Promise<CurrentUser> | null = null;
+const hostProfileUser = (base: UserRepository): UserRepository => ({
+  currentUser: () => {
+    if (!hostProfile) hostProfile = base.currentUser().then(async (u) => { const p = await signedInProfile(); return p ? { ...u, name: p.name, jobTitle: p.title, signedIn: true } : u; });
+    return hostProfile;
+  },
+});
 
 export function createRepositories(scenario: ScenarioDef): Repositories {
   // The live data set builds no dummy data at all (no demo feed, no test copy of the snapshots).
@@ -78,7 +89,7 @@ export function createRepositories(scenario: ScenarioDef): Repositories {
         ? new DataverseReferenceRepository(mock.reference, { units: DATA_SOURCES.businessUnits === "dataverse" || live, people: live })
         : mock.reference,
     snapshots: scenario.id === "snap" && liveSnapshots() ? new DataverseChargeSnapshotRepository() : mock.snapshots,
-    user: rolesEnforced() ? dataverseUser : mock.user,
+    user: rolesEnforced() ? dataverseUser : inPowerAppsHost() ? hostProfileUser(mock.user) : mock.user,
   };
 }
 

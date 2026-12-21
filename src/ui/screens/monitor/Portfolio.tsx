@@ -34,7 +34,7 @@ export function Portfolio() {
       </div>
       <Card title="Exposure by account" icon="briefcase">
         <div className="tw"><table className="dt"><thead><tr><th>Account</th><th className="n">Rules</th><th className="n">Loss to date</th><th className="n">Forecast exposure</th><th style={{ minWidth: 200 }}></th><th className="n">Forecast room left elsewhere</th></tr></thead>
-          <tbody>{byAcct.map((x) => <tr key={x.a.id}><td><b>{x.a.name}</b><span className="sub">Dotcare {x.a.dotcareCode}</span></td><td className="n">{x.rs.length}</td><td className="n">{sar(x.loss)}</td><td className="n"><b className={x.exposure ? "t-red" : ""}>{sar(x.exposure)}</b></td><td><HBar v={x.exposure} max={maxE} color="#dc2626" /></td><td className="n note">{sar(x.headroom)} (not offset)</td></tr>)}</tbody>
+          <tbody>{byAcct.map((x) => <tr key={x.a.id}><td><b>{x.a.name}</b><span className="sub">Dotcare {x.a.dotcareCode}</span></td><td className="n">{x.rs.length}</td><td className="n">{sar(x.loss)}</td><td className="n"><b className={x.exposure ? "t-red" : ""}>{sar(x.exposure)}</b></td><td><HBar v={x.exposure} max={maxE} color="var(--status-red)" /></td><td className="n note">{sar(x.headroom)} (not offset)</td></tr>)}</tbody>
           <tfoot><tr><td>Combined</td><td className="n">{rows.length}</td><td className="n">{sar(byAcct.reduce((s, x) => s + x.loss, 0))}</td><td className="n">{sar(combined)}</td><td></td><td></td></tr></tfoot></table></div>
       </Card>
       <WhatIf rows={rows.map((r) => ({ id: r.ruleId + "|" + r.buId, name: `${c.names.account(r.accountId)} · ${c.names.bu(r.buId)} · ${GROUP_LABEL[r.group]}`, unit: GROUP_UNIT[r.group], N: r.m.proj ? r.m.proj.N : r.m.N, C: r.m.proj ? r.m.proj.C : r.m.C, L: r.limit }))} />

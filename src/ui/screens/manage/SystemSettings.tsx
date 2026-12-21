@@ -156,7 +156,7 @@ function Section({ sec }: { sec: SectionDef }) {
   const table = (show: boolean, children: ReactNode) => (show ? <div className="tw">{children}</div> : null);
   return (
     <>
-      <PageHead eyebrow="System settings" title={sec.title} sub={tab === "accounts" && c.live ? `Accounts come from the Account table in Dataverse and are read only here. For now the app loads only: ${LIVE_ACCOUNT_NAMES.join(", ")}.` : sec.note}>{tab === "accounts" && c.live ? null : add[tab]}</PageHead>
+      <PageHead eyebrow="System settings" title={sec.title} sub={tab === "accounts" && c.live ? `Accounts come from the Account table in Dataverse and are read only here. The app loads ${LIVE_ACCOUNT_NAMES.join(", ")} and every account that has a limit rule or an alert subscription. To add another, choose it in Add rule (Settings › Limit rules).` : sec.note}>{tab === "accounts" && c.live ? null : add[tab]}</PageHead>
       <Card title={tab === "depts" ? "Departments" : undefined} icon={tab === "depts" ? "layers" : undefined} sub={tab === "depts" ? "Department code from the source and the limit group its charges count toward." : undefined}>
         {tab in counts && <>
           <div className="toolbar">

@@ -11,7 +11,7 @@ import { DateInput, Dropdown, TimeInput, fieldClass, isChosen, problemText, type
 
 type Tone = "ok" | "warn" | "bad" | "info" | "muted" | "brand";
 export const TONE_OF: Record<LimitStatus, Tone> = { green: "ok", amber: "warn", red: "bad", nodata: "muted" };
-export const COLOR_OF: Record<LimitStatus, string> = { green: "#059669", amber: "#d97706", red: "#dc2626", nodata: "#94a3b8" };
+export const COLOR_OF: Record<LimitStatus, string> = { green: "var(--status-green)", amber: "var(--status-amber)", red: "var(--status-red)", nodata: "var(--status-nodata)" };
 const GLYPH: Record<LimitStatus, IconName> = { green: "checkCircle", amber: "alert", red: "alert", nodata: "clock" };
 
 export function Chip({ tone = "muted", children, icon, sm, expected, title }: { tone?: Tone; children: ReactNode; icon?: IconName; sm?: boolean; expected?: boolean; title?: string }) {
@@ -42,8 +42,8 @@ export function Field({ label, hint, error, wide, children, htmlFor, float, fill
   return <div className={fieldClass({ wide, float, filled, disabled, invalid: invalid || !!error })}><label htmlFor={htmlFor}>{label}</label>{children}{msg ? <span className="hint err" role="alert">{msg}</span> : hint && <span className="hint">{hint}</span>}</div>;
 }
 /** A dropdown in the app's theme (src/ui/components/pickers.tsx), not the browser's own list. */
-export function Select({ label, value, onChange, options, disabled, wide, hint, error, onBlur, style, ariaLabel }: { label?: string; value: string; onChange: (v: string) => void; options: Opt[]; disabled?: boolean; wide?: boolean; hint?: string; error?: Problem; onBlur?: () => void; style?: React.CSSProperties; ariaLabel?: string }) {
-  const sel = <Dropdown label={label} ariaLabel={ariaLabel} value={value} disabled={disabled} onChange={onChange} options={options} style={style} invalid={!!error} onBlur={onBlur} />;
+export function Select({ label, value, onChange, options, disabled, wide, hint, error, onBlur, style, ariaLabel, search, searchLabel, onSearch, emptyText }: { label?: string; value: string; onChange: (v: string) => void; options: Opt[]; disabled?: boolean; wide?: boolean; hint?: string; error?: Problem; onBlur?: () => void; style?: React.CSSProperties; ariaLabel?: string; search?: boolean; searchLabel?: string; onSearch?: (text: string) => void; emptyText?: string }) {
+  const sel = <Dropdown label={label} ariaLabel={ariaLabel} value={value} disabled={disabled} onChange={onChange} options={options} style={style} invalid={!!error} onBlur={onBlur} search={search} searchLabel={searchLabel} onSearch={onSearch} emptyText={emptyText} />;
   return label ? <Field label={label} wide={wide} hint={hint} error={error} float filled={isChosen(options, value)} disabled={disabled}>{sel}</Field> : sel;
 }
 /** `error` is a message (red input, the message under it) or true (red input only); `onBlur` is called when the person leaves the input. */
@@ -178,6 +178,18 @@ export function Modal({ title, sub, onClose, children, foot, wide, status, dange
         <div className="modal-foot" onMouseDown={(e) => { if ((e.target as HTMLElement).closest("button")) e.preventDefault(); }}>{status && <span className="status"><i />{status}</span>}<button type="button" className="btn ghost" onClick={onClose}>Cancel</button>{foot}</div>
       </div>
     </div>
+  );
+}
+
+/**
+ * A round icon button with a tooltip (row actions in a table). The words are in the tooltip and the accessible name; on a phone,
+ * where a card has room and nothing to hover, they show beside the icon (app.css).
+ */
+export function IconAction({ icon, label, tip, children, disabled, onClick }: { icon: IconName; label: string; tip: ReactNode; children: ReactNode; disabled?: boolean; onClick: () => void }) {
+  return (
+    <Tip text={tip}>
+      <button type="button" className="icon-act" aria-label={label} disabled={disabled} onClick={onClick}><Icon name={icon} size={16} strokeWidth={1.6} /><span className="ia-text">{children}</span></button>
+    </Tip>
   );
 }
 

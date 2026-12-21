@@ -5,6 +5,7 @@ import { hasLevel, isDoctorLevel, sameSubscription } from "../../../domain/engin
 import type { AlertSubscription, AlertType, Scope, ScopeField } from "../../../domain/types";
 import { useData, type LogChange } from "../../../state/AppStore";
 import { Button, Card, Empty, Errors, Modal, PageHead, Select } from "../../components/primitives";
+import { Pagination, usePagination } from "../../components/Pagination";
 import { audiencePeople } from "../../../domain/engine/alerts";
 import { FormSummary, useFormErrors } from "../../components/validation";
 
@@ -29,6 +30,7 @@ export function Subscriptions({ embedded = false }: { embedded?: boolean }) {
   const [form, setForm] = useState<ReactNode>(null);
   const [confirm, setConfirm] = useState<{ sub: AlertSubscription; remove: boolean } | null>(null);
   const close = () => setForm(null);
+  const pg = usePagination(s.subscriptions, "");
   // When the subscription last sent an alert: the app's message log, else the newest stored alert it raised (the flow writes those).
   // A subscription is closed (Off) by the flow once it has sent its alert, so the stored alert is what is left to show.
   const lastSent = (id: string): { at: string; logged: boolean } | null => {
@@ -52,11 +54,11 @@ export function Subscriptions({ embedded = false }: { embedded?: boolean }) {
         {!s.subscriptions.length ? <Empty title="No subscriptions yet" icon="bell">Add one to choose what raises an alert.</Empty> : (
           <div className="tw"><table className="dt" data-subscriptions>
             <thead><tr><th>Scope</th><th>Send when</th><th>Active</th><th>Last sent</th><th></th></tr></thead>
-            <tbody>{s.subscriptions.map((sub) => {
+            <tbody>{pg.rows.map((sub) => {
               const ls = lastSent(sub.id);
               return (
                 <tr key={sub.id} data-subscription={sub.id}>
-                  <td>{scopeText(sub)}<span className="sub">{sub.id}{hasLevel(sub) && <> · {levelText(sub.scope)}{isDoctorLevel(sub) ? " · doctor level" : ""}</>}</span></td>
+                  <td><div className="clip" title={scopeText(sub) + " · " + sub.id + (hasLevel(sub) ? " · " + levelText(sub.scope) : "")}>{scopeText(sub)}<span className="sub">{sub.id}{hasLevel(sub) && <> · {levelText(sub.scope)}{isDoctorLevel(sub) ? " · doctor level" : ""}</>}</span></div></td>
                   <td>{sub.type === "instant" ? (sub.sendWhen ? ALERT_LABEL[sub.sendWhen] : <span className="t-muted">—</span>) : <span className="t-muted">Summary</span>}</td>
                   <td><button type="button" className={"chip sm " + (sub.active ? "ok" : "")} aria-label={`Turn ${sub.active ? "off" : "on"} ${sub.id}`} title={!sub.active && ls ? "Closed after its alert was sent. Turn it on to be alerted again." : undefined} onClick={() => setConfirm({ sub, remove: false })}>{sub.active ? "On" : ls ? "Sent" : "Off"}</button></td>
                   <td className="nw">{!ls ? <span className="t-muted">Not yet</span> : ls.logged ? <button type="button" className="link" onClick={() => c.go("activity")?.set("subscription", sub.id)}>{ls.at}</button> : ls.at}</td>
@@ -66,6 +68,7 @@ export function Subscriptions({ embedded = false }: { embedded?: boolean }) {
             })}</tbody>
           </table></div>
         )}
+        <Pagination pager={pg} />
       </Card>
       {confirm && (
         <Modal danger={confirm.remove} title={confirm.remove ? "Remove subscription?" : confirm.sub.active ? "Turn this subscription off?" : "Turn this subscription on?"} onClose={() => setConfirm(null)}
@@ -125,7 +128,7 @@ export function SubscriptionForm({ rec, onClose }: { rec?: AlertSubscription; on
       <FormSummary v={v} />
       <Errors list={top} />
       <div className="fg">
-        <Select label="Account" value={f.accountId} onChange={(v) => setF({ ...f, accountId: v })} options={[["All", "All accounts"] as [string, string]].concat(s.accounts.map((a) => [a.id, a.name] as [string, string]))} />
+        <Select label="Account" search value={f.accountId} onChange={(v) => setF({ ...f, accountId: v })} options={[["All", "All accounts"] as [string, string]].concat(s.accounts.map((a) => [a.id, a.name] as [string, string]))} />
         <Select label="Business unit" value={f.buId} onChange={(v) => setF({ ...f, buId: v })} options={[["All", "All business units"] as [string, string]].concat((c.live ? c.data.units : c.data.bus).map((b) => [b.id, b.name] as [string, string]))} />
         <Select label="Limit group" value={f.group} onChange={(v) => setF({ ...f, group: v as AlertSubscription["group"] })} options={[["All", "All groups"] as [string, string]].concat(LIMIT_GROUPS.map((g) => [g, GROUP_LABEL[g]] as [string, string]))} />
         {instant && <>

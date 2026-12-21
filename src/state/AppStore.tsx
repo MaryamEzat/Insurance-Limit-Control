@@ -5,6 +5,7 @@
  * All calculations come from src/domain/engine; nothing is computed ad hoc in screens.
  */
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { getContext } from "@microsoft/power-apps/app";
 import { availableScenarios, createRepositories, defaultScenario, SCENARIOS, type Repositories, type ScenarioDef } from "../data";
 import type { SetupCollection, SetupSingleton } from "../data/repositories";
 import { DIM, fmtISO, iso, isoToDay, MONTH, monthOfIso, setMonth, todayDay, todayIso } from "../domain/calendar";
@@ -67,7 +68,7 @@ function useAppState() {
   /** Safe default: no access until the signed-in user's role is known. */
   const [roleId, setRoleId] = useState("none");
   /** Signed-in user. In the Power Apps host from Dataverse (no Test tools); outside the host a mock user with Test tools. */
-  const [user, setUser] = useState<{ name: string; testTools: boolean; dataverseRoles: string[]; roleCheck: { ok: boolean; reason: string } } | null>(null);
+  const [user, setUser] = useState<{ name: string; testTools: boolean; signedIn: boolean; jobTitle: string; ownRoleId: string; dataverseRoles: string[]; roleCheck: { ok: boolean; reason: string } } | null>(null);
   /** Test tools switch: show the screens hidden in Phase 1. */
   const [laterPhases, setLaterPhases] = useState(false);
   const needsDefault = useRef(true);
@@ -101,6 +102,10 @@ function useAppState() {
   const detailCache = useRef(new Map<string, SnapshotDetailRow[]>());
   const [detailRows, setDetailRows] = useState<{ date: string; rows: SnapshotDetailRow[] } | null>(null);
   const [detailState, setDetailState] = useState<{ loading: boolean; error: string | null }>({ loading: false, error: null });
+  /** Bumped by "Try again" on a failed read of the details. */
+  const [detailTry, setDetailTry] = useState(0);
+  /** The newest day's details, started while the rest of the app is still loading (see load) so they are not read one stage after it. */
+  const detailAhead = useRef<{ repos: Repositories; date: string; rows: Promise<SnapshotDetailRow[]> } | null>(null);
 
   /* ---------- Loading ---------- */
   const load = useCallback(async (sc: ScenarioDef) => {
@@ -115,9 +120,10 @@ function useAppState() {
       if (no !== loadNo.current) return;
       // The role comes from the signed-in user (Dataverse security roles in the host). Only Test tools, which exist
       // only outside the host, may switch it afterwards; without Test tools it is set again from the user every load.
+      const ownRoleId = me.role === "coord" && me.buId ? "coord:" + me.buId : me.role;
       setUser((u) => {
-        if (!u || !me.testTools) setRoleId(me.role === "coord" && me.buId ? "coord:" + me.buId : me.role);
-        return { name: me.name, testTools: me.testTools, dataverseRoles: me.dataverseRoles || [], roleCheck: me.roleCheck || { ok: true, reason: "" } };
+        if (!u || !me.testTools) setRoleId(ownRoleId);
+        return { name: me.name, testTools: me.testTools, signedIn: !!me.signedIn, jobTitle: me.jobTitle || "", ownRoleId, dataverseRoles: me.dataverseRoles || [], roleCheck: me.roleCheck || { ok: true, reason: "" } };
       });
       if (me.role === "none" && !me.testTools) return;
       // The month: on the SQL snapshots the month of the date picked in As of, else the month of the newest snapshot up to
@@ -131,6 +137,13 @@ function useAppState() {
         setNewest(latest);
         const [y, mi] = monthOfIso(wantDate.current || latest || today);
         setMonth(y, mi);
+        // The app opens on the newest snapshot day, so read that day's details now, alongside the setup and operations reads below.
+        // (A date picked in another month is not known yet: its details are read when the screen asks.)
+        if (latest && !wantDate.current) {
+          const rows = repos.snapshots.loadDetails(latest);
+          rows.catch(() => undefined);
+          detailAhead.current = { repos, date: latest, rows };
+        } else detailAhead.current = null;
       } else setMonth(2026, 11);
       const [refBus, people, setup, feed, ops, plans, summary] = await Promise.all([
         repos.reference.listBusinessUnits(), repos.reference.listPeople(),
@@ -187,6 +200,8 @@ function useAppState() {
   const userName = useMemo(() => {
     if (user && !user.testTools) return user.name;
     if (!data || !user) return role.label;
+    // The person signed in, while acting as their own role. Another role chosen in Test tools shows that role's test person.
+    if (user.signedIn && role.id === user.ownRoleId) return user.name;
     const k = roleKey(role.id);
     const p = data.people.find((q) => q.role === k && (!role.buId || q.buId === role.buId));
     return user.testTools ? p?.name || role.label : user.name;
@@ -198,6 +213,8 @@ function useAppState() {
     const b = new Map([...(data?.units || []), ...(data?.bus || []), ...(data?.snap ? [SOURCE_BU] : [])].map((x) => [x.id, x.name] as const));
     return { account: (id: string) => a.get(id) || id, bu: (id: string) => b.get(id) || id };
   }, [data?.setup.accounts, data?.bus, data?.units]);
+  /** Second line of the user chip for the person signed in (their Job title, else their app role; plus the business unit of a unit-bound role). Null: the chip shows the scope only. */
+  const userSub = user?.signedIn && role.id === user.ownRoleId ? [user.jobTitle || role.label, role.buId ? names.bu(role.buId) : ""].filter(Boolean).join(" · ") : null;
 
   /* ---------- Read model (rebuilt only when mappings change) ---------- */
   const mappingSig = data ? JSON.stringify([data.setup.accounts.map((a) => [a.id, a.dotcareCode, a.active]), data.setup.buMappings, data.setup.departmentMappings, data.setup.careUnits]) : "";
@@ -291,12 +308,17 @@ function useAppState() {
     if (hit) { setDetailRows({ date: detailDate, rows: hit }); setDetailState({ loading: false, error: null }); return; }
     let live = true;
     setDetailState({ loading: true, error: null });
-    data.repos.snapshots.loadDetails(detailDate).then(
+    const ahead = detailAhead.current, read = ahead && ahead.repos === data.repos && ahead.date === detailDate ? ahead.rows : data.repos.snapshots.loadDetails(detailDate);
+    read.then(
       (rows) => { detailCache.current.set(detailDate, rows); if (live) { setDetailRows({ date: detailDate, rows }); setDetailState({ loading: false, error: null }); } },
-      (e) => { if (live) setDetailState({ loading: false, error: e instanceof Error ? e.message : String(e) }); },
+      (e) => {
+        // A failed read is never kept: the next try reads again.
+        if (detailAhead.current?.rows === read) detailAhead.current = null;
+        if (live) setDetailState({ loading: false, error: e instanceof Error ? e.message : String(e) });
+      },
     );
     return () => { live = false; };
-  }, [data?.repos, data?.snap, detailDate]);
+  }, [data?.repos, data?.snap, detailDate, detailTry]);
   const details = useMemo(() => {
     if (!data || !detailRows) return null;
     const d = resolveDetails(detailRows.rows, data.setup);
@@ -431,6 +453,29 @@ function useAppState() {
     history.scrollRestoration = "manual";
     return () => { history.scrollRestoration = old; };
   }, []);
+  // A link that names a screen (the Teams alert message: ?screen=alerts) opens it.
+  // Web resource: Dynamics passes the link's data as ?data=screen%3Dalerts. Code App: the player passes the query through getContext.
+  // It waits until the signed-in user's role is known (roleId starts as "none"), because the effect below checks the role's
+  // screens when the hash changes: a hash set earlier would be turned back to the first screen.
+  const linkRead = useRef(false);
+  useEffect(() => {
+    if (roleId === "none" || linkRead.current) return;
+    linkRead.current = true;
+    const open = (v?: string | null) => {
+      const id = v ? screenFromHash(v) : null;
+      if (id && !screenFromHash(location.hash)) location.hash = screenHref(id);
+      return !!id;
+    };
+    const q = new URLSearchParams(location.search);
+    if (open(q.get("screen") || new URLSearchParams(q.get("data") || "").get("screen"))) return;
+    try {
+      getContext().then((ctx) => {
+        const p = ctx.app?.queryParams || {};
+        const key = Object.keys(p).find((k) => k.toLowerCase() === "screen");
+        open(key ? String(p[key]) : null);
+      }).catch(() => {});
+    } catch { /* not inside the Power Apps player */ }
+  }, [roleId]);
   useEffect(() => {
     const restore = () => {
       const id = history.state?.ilc;
@@ -776,7 +821,7 @@ function useAppState() {
 
   return {
     scenario, scenarios: availableScenarios(), changeScenario, reset, reload, loading: !data && !error, error, data, base, names,
-    roles, role, roleId: role.id, pickRole, perms, userName, testTools: !!user?.testTools, laterPhases, showLaterPhases, people: allPeople,
+    roles, role, roleId: role.id, pickRole, perms, userName, userSub, testTools: !!user?.testTools, laterPhases, showLaterPhases, people: allPeople,
     /** True when the signed-in user has no Insurance Limit Control role: the app shows No access and loads no data. */
     noAccess: !!user && roleKey(role.id) === "none",
     /** How the role was decided: Insurance Limit Control roles found on the Dataverse user, and whether they could be read. */
@@ -800,7 +845,7 @@ function useAppState() {
     noSource: (g: LimitGroup | "All") => snapMode && g !== "All" && GROUP_UNIT[g] === "night",
     snap: snapModel?.info || null, snapKind: data?.snap?.kind || null,
     /** Snapshot details of the selected rule for the as-of day (`all`: every account and group). */
-    detail: { date: detailRows?.date || null, wanted: detailDate, loading: detailState.loading, error: detailState.error, lines: detailLines, all: details?.lines || [], duplicates: details?.duplicates || 0 },
+    detail: { date: detailRows?.date || null, wanted: detailDate, loading: detailState.loading, error: detailState.error, retry: () => { detailAhead.current = null; setDetailTry((n) => n + 1); }, lines: detailLines, all: details?.lines || [], duplicates: details?.duplicates || 0 },
     checkUnmapped, scopeOptions, buChoices, noUnitData,
     key, rule, x, m, indexOf, alerts, alertsInScope, isOpen, openAlerts, activity, summaries: scheduled.contents, tasks, unmapped, execs, prospects,
     toast, say, actionDraft, setActionDraft, subscriptionDraft, setSubscriptionDraft,

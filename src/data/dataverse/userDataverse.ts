@@ -33,6 +33,31 @@ interface TeamRow {
   teamroles_association?: { name?: string }[];
 }
 
+/**
+ * Who is signed in to Power Apps: their full name (from the host) and their Job title (the Title column of their Dataverse user).
+ * Only for showing on screen and in the Activity log, never for access. The title is best effort: with no permission to read it, it is empty.
+ * Null when the host gives no user at all.
+ */
+export async function signedInProfile(): Promise<{ name: string; title: string } | null> {
+  try {
+    const ctx = await getContext();
+    const name = (ctx.user.fullName || ctx.user.userPrincipalName || "").trim();
+    if (!name) return null;
+    let title = "";
+    try {
+      const id = (ctx.user.systemUserId || "").trim(), oid = (ctx.user.objectId || "").trim();
+      const filter = GUID.test(id) ? `systemuserid eq ${id}` : GUID.test(oid) ? `azureactivedirectoryobjectid eq ${oid}` : null;
+      if (filter) {
+        const r = await getClient(dataSourcesInfo).retrieveMultipleRecordsAsync<{ title?: string | null }>("systemusers", { filter, select: ["title"] });
+        if (r.success) title = (r.data?.[0]?.title || "").trim();
+      }
+    } catch { /* no title: the role is shown instead */ }
+    return { name, title };
+  } catch {
+    return null;
+  }
+}
+
 const noAccess = (name: string, id: string, reason: string): CurrentUser => ({ id, name, role: "none", testTools: false, dataverseRoles: [], roleCheck: { ok: false, reason } });
 
 export class DataverseUserRepository implements UserRepository {

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { fmtDay, fmtISO, iso, shortDay } from "../../../domain/calendar";
-import { ALERT_EXPLAIN, ALERT_LABEL, ALERT_TYPES, FIELD, GROUP_LABEL, GROUP_UNIT, isExpected, SUBSCRIPTION_TYPE_LABEL, valName } from "../../../domain/constants";
+import { ALERT_EXPLAIN, ALERT_LABEL, FIELD, GROUP_LABEL, GROUP_UNIT, isExpected, SUBSCRIPTION_TYPE_LABEL, valName } from "../../../domain/constants";
 import { pathText } from "../../../domain/engine/drill";
 import { subscriptionsFor } from "../../../domain/engine/alerts";
 import { avg, int, pct } from "../../../domain/format";
@@ -8,7 +8,8 @@ import type { AlertTab } from "../../../domain/permissions";
 import type { Action, Alert, AlertType } from "../../../domain/types";
 import { useData, useViewState } from "../../../state/AppStore";
 import { Icon } from "../../icons";
-import { AlertTypeChip, Button, Card, Chip, Empty, HintIcon, Tip, PageHead, Paged, QuickChips, SearchBox, Select } from "../../components/primitives";
+import { AlertTypeChip, Button, Card, Chip, Empty, HintIcon, Tip, PageHead, QuickChips, SearchBox, Select } from "../../components/primitives";
+import { Pagination, usePagination } from "../../components/Pagination";
 import { Subscriptions } from "../manage/Subscriptions";
 import { ActionUpdate } from "./ActionForms";
 import { RescheduleList } from "./Reschedule";
@@ -18,6 +19,9 @@ const TAB_NAME: Record<AlertTab, string> = { alerts: "Alerts", actions: "Actions
 
 
 /** "This selection" or "All rules": shared by the Alerts and Actions screens. */
+/** The filter chips read from the whole to the part: All, Open, then the alert types, the most serious first. */
+const CHIP_ORDER: AlertType[] = ["overLimit", "warning", "expectedOverLimit", "expectedWarning"];
+
 function useScopeToggle(key: string) {
   const c = useData();
   const [all, setAll] = useViewState(key, true);
@@ -91,10 +95,11 @@ function AlertsTab({ all, toggle, mine, list }: { all: boolean; toggle: React.Re
   const scoped = list.filter((a) => all || mine(a));
   const where = (a: Alert) => `${c.names.account(a.accountId)} · ${c.names.bu(a.buId)} · ${GROUP_LABEL[a.group]}`;
   const shown = scoped.filter((a) => (type === "all" ? true : type === "open" ? c.isOpen(a) : a.type === type) && (!q || (a.id + " " + where(a) + " " + a.trigger).toLowerCase().includes(q.toLowerCase())));
+  const pg = usePagination(shown, type + "|" + q);
   return (
     <div>
       <div className="toolbar">
-        <QuickChips value={type} onChange={setType} items={[["open", "Open", scoped.filter(c.isOpen).length] as [AlertType | "all" | "open", string, number], ["all", "All", scoped.length], ...ALERT_TYPES.filter((t) => !isExpected(t) || scoped.some((a) => a.type === t)).map((t) => [t, ALERT_LABEL[t], scoped.filter((a) => a.type === t).length] as [AlertType, string, number])]} />
+        <QuickChips value={type} onChange={setType} items={[["all", "All", scoped.length] as [AlertType | "all" | "open", string, number], ["open", "Open", scoped.filter(c.isOpen).length], ...CHIP_ORDER.filter((t) => !isExpected(t) || scoped.some((a) => a.type === t)).map((t) => [t, ALERT_LABEL[t], scoped.filter((a) => a.type === t).length] as [AlertType, string, number])]} />
         <div className="grow" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
           <SearchBox value={q} onChange={setQ} placeholder="Search alert, rule or trigger" />{toggle}
           <HintIcon text="Alerts stay open until someone acknowledges them." />
@@ -108,9 +113,9 @@ function AlertsTab({ all, toggle, mine, list }: { all: boolean; toggle: React.Re
         </div>
       </div>
       {!shown.length ? <Empty title={type === "open" ? "No open alerts" : "No alerts match"} icon="bell">{type === "open" ? "Every alert in this view has been acknowledged." : `No alerts for this filter up to ${fmtDay(c.asof)}.`}</Empty> : (
-        <Paged rows={shown} size={25}>{(vis) => (
+        <>
           <div className="tw"><table className="dt" data-alerts><thead><tr><th>Alert</th><th>Date</th><th>Type</th><th>Where</th><th>Trigger</th><th>Acknowledge</th><th></th></tr></thead>
-            <tbody>{vis.map((a) => {
+            <tbody>{pg.rows.map((a) => {
               const k = c.data.ops.acks[a.id];
               return (
                 <tr key={a.id} data-alert={a.id}>
@@ -123,7 +128,8 @@ function AlertsTab({ all, toggle, mine, list }: { all: boolean; toggle: React.Re
                 </tr>
               );
             })}</tbody></table></div>
-        )}</Paged>
+          <Pagination pager={pg} />
+        </>
       )}
     </div>
   );
@@ -140,12 +146,13 @@ function ActionsTab({ all, toggle, mine, list }: { all: boolean; toggle: React.R
   const scoped = list.filter((a) => (all || mine(a)) && (!team || a.owner === team));
   const isOpen = (a: Action) => a.status !== "Done" && a.status !== "Not feasible";
   const shown = scoped.filter((a) => (st === "all" ? true : st === "open" ? isOpen(a) : st === "done" ? !isOpen(a) : isOpen(a) && a.due < today) && (!q || (a.id + a.type + a.owner + pathText(a.scope, valName)).toLowerCase().includes(q.toLowerCase())));
+  const pg = usePagination(shown, st + "|" + q + "|" + team);
   // The owner team works its actions: the person assigned, or a member of the owner team (of the same business unit). Admin can always update.
   const canWork = (a: Action) => c.perms.editSetup || (!!a.assigned && a.assigned === c.userName) || (c.perms.team === a.owner && (!c.role.buId || a.buId === c.role.buId));
   return (
     <div>
       <div className="toolbar">
-        <QuickChips value={st} onChange={setSt} items={[["open", "Open", scoped.filter(isOpen).length], ["late", "Past due", scoped.filter((a) => isOpen(a) && a.due < today).length], ["done", "Closed", scoped.filter((a) => !isOpen(a)).length], ["all", "All", scoped.length]]} />
+        <QuickChips value={st} onChange={setSt} items={[["all", "All", scoped.length], ["open", "Open", scoped.filter(isOpen).length], ["late", "Past due", scoped.filter((a) => isOpen(a) && a.due < today).length], ["done", "Closed", scoped.filter((a) => !isOpen(a)).length]]} />
         <div className="grow" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
           <SearchBox value={q} onChange={setQ} placeholder="Search action, owner or level" />
           {teams.length > 1 && <Select label="Owner team" value={team} onChange={setTeam} options={[["", "All teams"] as [string, string]].concat(teams.map((t) => [t, t] as [string, string]))} />}
@@ -154,8 +161,9 @@ function ActionsTab({ all, toggle, mine, list }: { all: boolean; toggle: React.R
         </div>
       </div>
       {!shown.length ? <Empty title="No actions match" icon="target">{c.perms.createAction ? "Add actions from a Drill-down row or an alert." : "Actions assigned to your team appear here."}</Empty> : (
+        <>
         <div className="tw"><table className="dt" data-actions><thead><tr><th>Action</th><th>Action and where</th><th>Rule</th><th>Owner</th><th>Due</th><th>Status</th><th className="n">Average before</th><th className="n">Average after</th><th></th></tr></thead>
-          <tbody>{shown.map((a) => {
+          <tbody>{pg.rows.map((a) => {
             const aft = c.asof > a.createdDay ? c.avgAt(a, c.asof) : null, late = isOpen(a) && a.due < today;
             return (
               <tr key={a.id}>
@@ -170,6 +178,8 @@ function ActionsTab({ all, toggle, mine, list }: { all: boolean; toggle: React.R
               </tr>
             );
           })}</tbody></table></div>
+          <Pagination pager={pg} />
+        </>
       )}
       {edit && <ActionUpdate a={c.data.ops.actions.find((a) => a.id === edit)!} onClose={() => setEdit(null)} />}
     </div>

@@ -10,7 +10,8 @@ import type { ActionFigures, LimitStatus, Scope, ScopeField } from "../../../dom
 import { actionTypesFor } from "../act/ActionForms";
 import { DateRangeInput } from "../../components/pickers";
 import { useData } from "../../../state/AppStore";
-import { Button, Card, Check, Chip, Empty, Field, LevelChip, PageHead, SearchBox, Segmented } from "../../components/primitives";
+import { Icon } from "../../icons";
+import { Button, Card, Check, Chip, Empty, Field, IconAction, LevelChip, PageHead, SearchBox, Segmented } from "../../components/primitives";
 import { KeyStrip, NoRule, NoSource } from "./common";
 import { detailCut, detailTotals, filterDetails, roundingTolerance, type DetailCutRow, type DetailLine } from "../../../domain/engine/snapshots";
 
@@ -99,7 +100,7 @@ function PatientDrill() {
         <div style={{ display: "flex", alignItems: "flex-start", gap: 12, margin: "10px 0", flexWrap: "wrap" }}><p className="note" style={{ flex: "1 1 420px" }}>{vt ? `Charge for ${VT_LABEL[vt]} visits only. One limit covers OPD and ER together, so no status is shown here.` : "Open a row to see the level below it. Status compares the row's average with the limit. A row above the limit is a place to look, not a breach: the limit applies to the whole account."}</p>
           {opd && !vt && <label className="check" style={{ marginLeft: "auto" }}><input type="checkbox" role="switch" aria-label="Show split by visit type" checked={split} onChange={(e) => setSplit(e.target.checked)} />Show split by visit type (OPD examination, follow-up, ER)</label>}</div>
         {!rows.length ? <Empty title={q ? "No rows match the search" : "No charges for these days"} /> : (
-          <div className={"tw sticky-first" + (showSplit ? " split" : "")}><table className="dt" data-drill={view} data-split={showSplit ? "on" : "off"}><thead>
+          <div className={"tw sticky-first sticky-head sticky-foot" + (showSplit ? " split" : "")}><table className="dt" data-drill={view} data-split={showSplit ? "on" : "off"}><thead>
             {showSplit && <tr className="grp"><th colSpan={3}></th><th colSpan={2} className="gl">{VT_LABEL.E}</th><th colSpan={2} className="gl">{VT_LABEL.F}</th><th colSpan={2} className="gl">{VT_LABEL.R}</th><th colSpan={c.perms.createAction ? 4 : 3} className="gl">Total</th></tr>}
             <tr><th>{levels.map((k) => FIELD[k]).join(" › ")}</th>{!vt && <th>Status</th>}<th className="n">{nights ? "Patient-nights" : "Patients"}</th>{showSplit && <><th className="n gl">Patients</th><th className="n">Charge</th><th className="n gl">Patients</th><th className="n">Charge</th><th className="n gl">Patients</th><th className="n">Charge</th></>}<th className={"n" + (showSplit ? " gl" : "")}>Charge (SAR)</th><th className="n">Average</th>{!vt && <th className="n">Over / under (SAR)</th>}{c.perms.createAction && <th></th>}</tr>
           </thead>
@@ -108,7 +109,7 @@ function PatientDrill() {
               return (
                 <tr key={x.id} className={"d" + x.depth} data-level={x.k} data-name={r.v}>
                   <td><div className="tn" style={{ paddingLeft: x.depth * 26 }}>
-                    {x.kid ? <button type="button" className="tog" aria-expanded={!!open[x.id]} aria-label={(open[x.id] ? "Close " : "Open ") + valName(r.v)} onClick={() => toggle(x)}>{open[x.id] || (q && x.depth === 0) ? "−" : "+"}</button> : <span className="tog off" />}
+                    {x.kid ? <button type="button" className="tog" aria-expanded={!!open[x.id]} aria-label={(open[x.id] ? "Close " : "Open ") + valName(r.v)} onClick={() => toggle(x)}><Icon name={open[x.id] || (q && x.depth === 0) ? "chevronDown" : "chevronRight"} size={16} strokeWidth={2} /></button> : <span className="tog off" />}
                     <div><b>{valName(r.v)}</b>{x.kids > 0 && <small>{x.kids} {PLURAL[x.kid!][x.kids === 1 ? 0 : 1]}{x.red ? ` · ${x.red} above` : ""}{x.amber ? ` · ${x.amber} near` : ""}</small>}
                       {c.perms.screens.includes("patients") && (x.k === "spec" || x.k === "doc") &&
                         <button type="button" className="link" onClick={() => c.go("patients")?.set("origin", {
@@ -122,8 +123,8 @@ function PatientDrill() {
                   <td className={"n" + (showSplit ? " gl" : "")}><b>{int(r.charge)}</b></td><td className="n">{avg(r.avg)}</td>
                   {!vt && <td className={"n " + (r.contribution > 0 ? "t-red" : "")}><b>{signed(r.contribution)}</b></td>}
                   {c.perms.createAction && <td><div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
-                    <Button size="xs" disabled={miss || !canAct(x.scope)} title={miss ? "The value is missing in the feed" : !canAct(x.scope) ? "No action type allows this level" : undefined} aria-label={"Create action for " + nm} onClick={() => c.setActionDraft({ scope: x.scope, level: true, direction: vt ? "" : r.contribution > 0 && hot ? "Decrease" : "", figures: rowFigures(r.n, r.charge, r.avg, vt ? null : r.contribution) })}>Action</Button>
-                    {c.perms.editSetup && <Button size="xs" disabled={miss} title={miss ? "The value is missing in the feed" : "Put an alert on this row"} aria-label={"Subscribe to alerts for " + nm} onClick={() => alertOn(x, nm)}>Alert</Button>}
+                    <IconAction icon="plus" label={"Create action for " + nm} tip={miss ? "The value is missing in the feed" : !canAct(x.scope) ? "No action type allows this level" : "Add an action for this row"} disabled={miss || !canAct(x.scope)} onClick={() => c.setActionDraft({ scope: x.scope, level: true, direction: vt ? "" : r.contribution > 0 && hot ? "Decrease" : "", figures: rowFigures(r.n, r.charge, r.avg, vt ? null : r.contribution) })}>Action</IconAction>
+                    {c.perms.editSetup && <IconAction icon="bell" label={"Subscribe to alerts for " + nm} tip={miss ? "The value is missing in the feed" : "Put an alert on this row"} disabled={miss} onClick={() => alertOn(x, nm)}>Alert</IconAction>}
                   </div></td>}
                 </tr>
               );
@@ -211,8 +212,10 @@ function SnapshotDrill() {
           <div className="grow" style={{ display: "flex", gap: 8, alignItems: "center" }}>{Object.keys(open).length > 0 && <Button onClick={() => c.setDrill({ open: {} })}>Close all</Button>}
           </div>
         </div>
-        {c.detail.loading ? <Empty title="Loading the details…" /> : !rows.length ? <Empty title={q ? "No rows match the search" : "No detail rows for this limit on this date"} /> : (
-          <div className="tw sticky-first"><table className="dt" data-drill={view} data-source="snapshot"><thead>
+        {c.detail.loading ? <Empty title="Loading the details…" />
+          : c.detail.error ? <Empty title="The details could not be loaded" icon="alert">{c.detail.error}<div style={{ marginTop: 10 }}><Button kind="primary" onClick={c.detail.retry}>Try again</Button></div></Empty>
+          : !rows.length ? <Empty title={q ? "No rows match the search" : "No detail rows for this limit on this date"} /> : (
+          <div className="tw sticky-first sticky-head sticky-foot"><table className="dt" data-drill={view} data-source="snapshot"><thead>
             <tr><th>{levels.map((k) => FIELD[k]).join(" › ")}</th><th>Status</th><th className="n">Patients</th><th className="n">Charge (SAR)</th><th className="n">Share</th><th className="n">Average</th><th className="n">Over / under (SAR)</th>{c.perms.createAction && <th></th>}</tr>
           </thead>
             <tbody>{rows.map((x) => {
@@ -220,7 +223,7 @@ function SnapshotDrill() {
               return (
                 <tr key={x.id} className={"d" + x.depth} data-level={x.k} data-name={r.v} data-exact={r.exact ? "1" : "0"}>
                   <td><div className="tn" style={{ paddingLeft: x.depth * 26 }}>
-                    {x.kid ? <button type="button" className="tog" aria-expanded={!!open[x.id]} aria-label={(open[x.id] ? "Close " : "Open ") + valName(r.v)} onClick={() => toggle(x)}>{open[x.id] || (q && x.depth === 0) ? "−" : "+"}</button> : <span className="tog off" />}
+                    {x.kid ? <button type="button" className="tog" aria-expanded={!!open[x.id]} aria-label={(open[x.id] ? "Close " : "Open ") + valName(r.v)} onClick={() => toggle(x)}><Icon name={open[x.id] || (q && x.depth === 0) ? "chevronDown" : "chevronRight"} size={16} strokeWidth={2} /></button> : <span className="tog off" />}
                     <div><b>{valName(r.v)}</b>{x.kids > 0 && <small>{x.kids} {SNAP_PLURAL[x.kid!]?.[x.kids === 1 ? 0 : 1] || "rows"} · {int(r.rows)} rows</small>}
                       {(na > 0 || nw > 0) && <span className="marks">{na > 0 && <button type="button" className="chip brand sm" onClick={() => c.go("actions")}>{na} {na === 1 ? "action" : "actions"}</button>}{nw > 0 && <button type="button" className="chip brand sm" onClick={() => c.perms.editSetup ? c.go("subscriptions") : (c.setAlertTab("alerts"), c.go("alerts"))}>Subscription on</button>}</span>}
                     </div></div></td>
@@ -231,8 +234,8 @@ function SnapshotDrill() {
                   <td className="n">{r.exact ? avg(r.avg) : "—"}</td>
                   <td className={"n " + (r.contribution != null && r.contribution > 0 ? "t-red" : "")}>{r.contribution == null ? "—" : <b>{signed(r.contribution)}</b>}</td>
                   {c.perms.createAction && <td><div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
-                    <Button size="xs" disabled={miss || !canAct(x.scope)} title={miss ? "The value is missing in the source" : !canAct(x.scope) ? "No action type allows this level" : undefined} aria-label={"Create action for " + nm} onClick={() => c.setActionDraft({ scope: x.scope, level: true, direction: r.contribution != null && r.contribution > 0 && hot ? "Decrease" : "", figures: rowFigures(r.exact ? r.n : null, r.charge, r.exact ? r.avg : null, r.contribution ?? null) })}>Action</Button>
-                    {c.perms.editSetup && <Button size="xs" disabled={miss || !r.exact} title={miss ? "The value is missing in the source" : !r.exact ? "No alert here yet: this row has no exact average (one patient can be in several of its rows). Put the alert on a service under it." : "Put an alert on this row"} aria-label={"Subscribe to alerts for " + nm} onClick={() => alertOn(x, nm)}>Alert</Button>}
+                    <IconAction icon="plus" label={"Create action for " + nm} tip={miss ? "The value is missing in the source" : !canAct(x.scope) ? "No action type allows this level" : "Add an action for this row"} disabled={miss || !canAct(x.scope)} onClick={() => c.setActionDraft({ scope: x.scope, level: true, direction: r.contribution != null && r.contribution > 0 && hot ? "Decrease" : "", figures: rowFigures(r.exact ? r.n : null, r.charge, r.exact ? r.avg : null, r.contribution ?? null) })}>Action</IconAction>
+                    {c.perms.editSetup && <IconAction icon="bell" label={"Subscribe to alerts for " + nm} tip={miss ? "The value is missing in the source" : !r.exact ? "No alert here yet: this row has no exact average (one patient can be in several of its rows). Put the alert on a service under it." : "Put an alert on this row"} disabled={miss || !r.exact} onClick={() => alertOn(x, nm)}>Alert</IconAction>}
                   </div></td>}
                 </tr>
               );

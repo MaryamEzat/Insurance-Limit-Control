@@ -6,7 +6,7 @@
  * Every method is async so the mock behaves like the real data layer.
  */
 import type {
-  Acknowledgement, Action, ActionFigures, ActivityEntry, AlertType, BusinessUnit, DailyResult, NextMonthRequest, DotcareFeed, DuplicateCodeAttempt, MonthCloseSnapshot,
+  Account, Acknowledgement, Action, ActionFigures, ActivityEntry, AlertType, BusinessUnit, DailyResult, NextMonthRequest, DotcareFeed, DuplicateCodeAttempt, MonthCloseSnapshot,
   Notification, Operations, Person, PlanState, Prospect, RescheduleItem, RoleKey, Setup, SnapshotDetailRow, SnapshotSummaryRow,
 } from "../domain/types";
 
@@ -29,6 +29,10 @@ export interface CurrentUser {
   role: RoleKey;
   buId?: string;
   testTools: boolean;
+  /** True when `name` is the person signed in to Power Apps (not the test user). */
+  signedIn?: boolean;
+  /** The signed-in person's Job title in Dataverse (empty when none is set). */
+  jobTitle?: string;
   /** Insurance Limit Control roles found on the Dataverse user (highest first). Empty on mock data. */
   dataverseRoles?: string[];
   /** Whether the roles could be read. ok=false: role is "none" and `reason` says why. */
@@ -56,6 +60,11 @@ export interface SetupRepository {
   remove(collection: SetupCollection, id: string): Promise<void>;
   saveSingleton<K extends SetupSingleton>(name: K, value: Setup[K]): Promise<void>;
   appendDuplicateAttempt(entry: DuplicateCodeAttempt): Promise<void>;
+  /**
+   * Finds active accounts by part of their name in the whole Account table (about 11,900 rows, up to 25 back). Only the live setup has it:
+   * the app loads just the accounts that have a rule or a subscription, and Add rule uses this to pick any other account.
+   */
+  searchAccounts?(text: string): Promise<Account[]>;
 }
 
 /** Dotcare feed: patients, visits, charges (with unit code), night stays and appointments. Read only. */

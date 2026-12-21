@@ -270,10 +270,11 @@ ok("B4a: rule saved", (await page.locator('[data-rule="LR-01"]').innerText()).in
 await page.getByRole("button", { name: "Add rule" }).click();
 await dialog.waitFor();
 ok("A form that has just opened shows nothing in red", await dialog.locator(".hint.err, .input.err, .field.bad").count() === 0);
-await choose(page.getByLabel("Business unit"), "AHJ");
+ok("B4a: a new rule has no Business unit field (it is always for all business units)", await dialog.getByLabel("Business unit").count() === 0);
+await choose(page.getByLabel("Account"), "Bupa");
 /* Dropdowns and the date picker are the app's own, not the browser's. */
 ok("Dropdowns are the app's own list: no native select on the page", await page.locator("select").count() === 0);
-await page.getByLabel("Business unit").click();
+await page.getByLabel("Account").click();
 ok("The dropdown opens a themed list of options", (await page.getByRole("listbox").getByRole("option").count()) > 1 && await page.locator(".dd-list").count() === 1);
 await page.keyboard.press("Escape");
 ok("Escape closes the list and keeps the dialog open", await page.getByRole("listbox").count() === 0 && await dialog.count() === 1);
@@ -302,7 +303,7 @@ await page.locator('.dp-pop [data-iso="2026-12-01"]').click();
 ok("Valid from is back to 1 Dec 2026", (await page.getByLabel("Valid from").getAttribute("data-value")) === "2026-12-01");
 await page.getByLabel("Limit per patient or night (SAR)").fill("1000");
 await dialog.getByRole("button", { name: "Save rule" }).click();
-ok("B4a: overlapping dates refused with the agreed message", (await dialog.locator(".hint.err").allInnerTexts()).join(" ").includes("Another rule already covers these dates. Set its Valid to first."));
+ok("B4a: overlapping dates refused with the agreed message (a new ALL rule meets the demo rules for one business unit)", (await dialog.locator(".hint.err").allInnerTexts()).join(" ").includes("A rule for all business units cannot run alongside a rule for one business unit. Set its Valid to first."));
 /* Validation: every wrong field turns red and says why under it; Valid to cannot be before Valid from. */
 {
   const msgs = async () => (await dialog.locator(".hint.err").allInnerTexts()).join(" | ");

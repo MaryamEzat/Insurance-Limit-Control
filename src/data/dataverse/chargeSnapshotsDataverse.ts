@@ -27,16 +27,37 @@ import type { ChargeSnapshotRepository } from "../repositories";
 
 interface Page<T> { success: boolean; data?: T[]; skipToken?: string; error?: { message?: string } }
 
+/**
+ * Runs one request again (twice at most, after 0.7 s and 1.4 s) when it fails: a slow or busy Dataverse often answers the second time.
+ * A refusal for lack of permission is not repeated, it would only fail again.
+ */
+async function withRetry<T>(run: () => Promise<T>): Promise<T> {
+  for (let n = 0; ; n++) {
+    try { return await run(); } catch (e) {
+      if (n >= 2 || /privilege|permission|access is denied/i.test(e instanceof Error ? e.message : String(e))) throw e;
+      await new Promise((r) => setTimeout(r, 700 * (n + 1)));
+    }
+  }
+}
+
 /** Read every page of a query (Dataverse returns at most 5,000 rows per page). */
 async function readAll<T>(what: string, get: (o: IGetAllOptions) => Promise<Page<T>>, options: IGetAllOptions): Promise<T[]> {
   const out: T[] = [];
   let skipToken: string | undefined;
+  const t0 = performance.now();
   for (let page = 0; page < 200; page++) {
-    const r = await get({ ...options, maxPageSize: 5000, ...(skipToken ? { skipToken } : {}) });
-    if (!r.success) throw new Error(`${what} could not be loaded from Dataverse: ${r.error?.message || "unknown error"}`);
+    const r = await withRetry(async () => {
+      const x = await get({ ...options, maxPageSize: 5000, ...(skipToken ? { skipToken } : {}) });
+      if (!x.success) throw new Error(`${what} could not be loaded from Dataverse: ${x.error?.message || "unknown error"}`);
+      return x;
+    });
     out.push(...(r.data || []));
     skipToken = r.skipToken;
-    if (!skipToken) return out;
+    if (!skipToken) {
+      // One line per read, so a slow screen can be traced to a slow read (browser console).
+      console.info(`[ILC] ${what}: ${out.length} rows, ${page + 1} page${page ? "s" : ""}, ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+      return out;
+    }
   }
   throw new Error(`${what}: too many pages. Check the date filter.`);
 }

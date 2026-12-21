@@ -76,28 +76,54 @@ function usePopover(open: boolean, anchor: RefObject<HTMLElement>, popup: RefObj
 
 /* ---------------------------------------------------------------- Dropdown */
 
-/** `invalid` draws the box in red; `onBlur` is called when the person leaves the box or has chosen an option (forms use it to start showing the box's message). */
-export function Dropdown({ value, onChange, options, disabled, label, ariaLabel, style, invalid, onBlur }: { value: string; onChange: (v: string) => void; options: Opt[]; disabled?: boolean; label?: string; ariaLabel?: string; style?: CSSProperties; invalid?: boolean; onBlur?: () => void }) {
-  const items = options.map(norm);
-  const [open, setOpen] = useState(false), [active, setActive] = useState(-1);
-  const trigger = useRef<HTMLButtonElement>(null), list = useRef<HTMLUListElement>(null), typed = useRef({ text: "", at: 0 });
+/** A list longer than this gets a search box (the same limit as `MultiSelect`). */
+const SEARCH_FROM = 8;
+
+/**
+ * `invalid` draws the box in red; `onBlur` is called when the person leaves the box or has chosen an option (forms use it to start showing the box's message).
+ * A list of more than 8 options, or any list when `search` is set (accounts: the list grows as insurance companies are added), opens with a search box (type part of a name; Arrow keys and Enter choose; Escape closes). Typing a letter on the
+ * closed box opens the list with that letter already in the search box. Shorter lists have no search box and keep the type-to-jump keyboard.
+ */
+export function Dropdown({ value, onChange, options, disabled, label, ariaLabel, style, invalid, onBlur, search, searchLabel = "Search", onSearch, emptyText }: { value: string; onChange: (v: string) => void; options: Opt[]; disabled?: boolean; label?: string; ariaLabel?: string; style?: CSSProperties; invalid?: boolean; onBlur?: () => void; search?: boolean; searchLabel?: string;
+  /** Called with the text of the search box as it changes (a lookup fills `options` from it). `emptyText` replaces "Nothing matches your search." */
+  onSearch?: (text: string) => void; emptyText?: string }) {
+  const all = options.map(norm), searchable = search ?? all.length > SEARCH_FROM;
+  const [open, setOpen] = useState(false), [active, setActive] = useState(-1), [q, setQ] = useState("");
+  const needle = searchable ? q.trim().toLowerCase() : "";
+  const items = needle ? all.filter((o) => o.label.toLowerCase().includes(needle)) : all;
+  const trigger = useRef<HTMLButtonElement>(null), list = useRef<HTMLUListElement>(null), pop = useRef<HTMLDivElement>(null), find = useRef<HTMLInputElement>(null), typed = useRef({ text: "", at: 0 });
   const uid = useId();
-  const pos = usePopover(open, trigger, list, Math.min(280, items.length * 36 + 14));
+  // The height follows the whole list, not the matches, so the list does not jump while typing.
+  const pos = usePopover(open, trigger, searchable ? pop : list, searchable ? Math.min(360, all.length * 36 + 14 + 52) : Math.min(280, items.length * 36 + 14));
   const selected = items.findIndex((o) => o.value === value);
+  const shownText = all.find((o) => o.value === value)?.label;
   const name = label || ariaLabel;
 
-  const openList = () => {
+  const openList = (seed = "") => {
     if (disabled) return;
-    setActive(selected >= 0 && !items[selected].disabled ? selected : items.findIndex((o) => !o.disabled));
+    setQ(seed);
+    onSearch?.(seed);
+    const from = seed ? all.filter((o) => o.label.toLowerCase().includes(seed.toLowerCase())) : all;
+    const at = from.findIndex((o) => o.value === value);
+    setActive(!seed && at >= 0 && !from[at].disabled ? at : from.findIndex((o) => !o.disabled));
     setOpen(true);
   };
+  const closeList = (back = false) => { setOpen(false); setQ(""); if (back) trigger.current?.focus(); };
   const choose = (i: number) => {
     const o = items[i];
     if (!o || o.disabled) return;
-    setOpen(false);
+    closeList(searchable);
     if (o.value !== value) onChange(o.value);
     onBlur?.();
   };
+  // With a search box the keyboard focus lives in it; the box opens focused, the letter that opened it kept.
+  useEffect(() => {
+    if (!(open && pos && searchable)) return;
+    const f = find.current;
+    if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
+  }, [open, pos !== null]);
+  // A new search starts on its first match.
+  useEffect(() => { if (open && searchable) setActive(items.findIndex((o) => !o.disabled)); }, [q]);
   /** The next enabled option from `from` in direction `dir`; `from` itself when there is none. */
   const step = (from: number, dir: 1 | -1) => {
     for (let i = from + dir; i >= 0 && i < items.length; i += dir) if (!items[i].disabled) return i;
@@ -113,10 +139,17 @@ export function Dropdown({ value, onChange, options, disabled, label, ariaLabel,
   }, [open, active, pos !== null]);
 
   const onKeyDown = (e: ReactKeyboardEvent) => {
-    const k = e.key;
-    if (k === "Escape") { if (open) { e.preventDefault(); e.stopPropagation(); setOpen(false); } return; }
+    const k = e.key, inFind = e.target === find.current;
+    if (k === "Escape") { if (open) { e.preventDefault(); e.stopPropagation(); closeList(searchable); } return; }
+    if (k === "Tab") { if (open && searchable && inFind) { e.preventDefault(); closeList(true); onBlur?.(); } return; }
     if (k === "ArrowDown" || k === "ArrowUp") { e.preventDefault(); if (!open) openList(); else setActive((a) => step(a, k === "ArrowDown" ? 1 : -1)); return; }
-    if ((k === "Home" || k === "End") && open) { e.preventDefault(); setActive(k === "Home" ? step(-1, 1) : step(items.length, -1)); return; }
+    if ((k === "Home" || k === "End") && open && !inFind) { e.preventDefault(); setActive(k === "Home" ? step(-1, 1) : step(items.length, -1)); return; }
+    if (searchable) {
+      if (k === "Enter" || (k === " " && !inFind)) { e.preventDefault(); if (open) choose(active); else openList(); return; }
+      // A letter typed on the closed box opens the list with that letter in the search box.
+      if (!inFind && k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); openList(k); }
+      return;
+    }
     const typing = typed.current.text !== "" && Date.now() - typed.current.at < 600;
     if ((k === "Enter" || k === " ") && !(k === " " && open && typing)) { e.preventDefault(); if (open) choose(active); else openList(); return; }
     if (k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -131,25 +164,38 @@ export function Dropdown({ value, onChange, options, disabled, label, ariaLabel,
     }
   };
 
-  const widest = Math.min(26, Math.max(4, ...items.map((o) => o.label.length)));
+  const widest = Math.min(26, Math.max(4, ...all.map((o) => o.label.length)));
+  const rows = items.map((o, i) => (
+    <li key={o.value} id={`${uid}-${i}`} role="option" aria-selected={i === selected} aria-disabled={o.disabled || undefined} data-value={o.value}
+      className={"dd-opt" + (i === active ? " active" : "") + (i === selected ? " sel" : "") + (o.disabled ? " off" : "")}
+      onMouseMove={() => { if (!o.disabled && i !== active) setActive(i); }} onClick={() => choose(i)}>
+      <span>{o.label}</span>{i === selected && <Icon name="check" size={15} />}
+    </li>
+  ));
+  const place = pos && { left: pos.left, top: pos.top, bottom: pos.bottom, minWidth: pos.width, maxHeight: pos.maxHeight };
+  const activeId = open && active >= 0 && items[active] ? `${uid}-${active}` : undefined;
   return (
     <>
       <button ref={trigger} type="button" role="combobox" className={"select dd" + (open ? " open" : "") + (invalid ? " err" : "")} aria-label={name} aria-invalid={invalid || undefined} aria-haspopup="listbox" aria-expanded={open}
-        aria-controls={open ? uid : undefined} aria-activedescendant={open && active >= 0 ? `${uid}-${active}` : undefined} data-value={value} disabled={disabled}
-        onClick={() => (open ? setOpen(false) : openList())} onKeyDown={onKeyDown} onBlur={() => { setOpen(false); onBlur?.(); }} style={{ minWidth: `calc(${widest}ch + 44px)`, ...style }}>
-        <span className="dd-text">{selected >= 0 ? items[selected].label : "\u00a0"}</span>
+        aria-controls={open ? uid : undefined} aria-activedescendant={searchable ? undefined : activeId} data-value={value} disabled={disabled}
+        onClick={() => (open ? closeList() : openList())} onKeyDown={onKeyDown}
+        onBlur={(e) => { if (searchable && pop.current?.contains(e.relatedTarget as Node | null)) return; closeList(); onBlur?.(); }} style={{ minWidth: `calc(${widest}ch + 44px)`, ...style }}>
+        <span className="dd-text">{shownText ?? "\u00a0"}</span>
       </button>
       {open && pos && createPortal(
-        <ul ref={list} id={uid} role="listbox" aria-label={name} className="dd-list" style={{ left: pos.left, top: pos.top, bottom: pos.bottom, minWidth: pos.width, maxHeight: pos.maxHeight }}
-          onMouseDown={(e) => e.preventDefault()}>
-          {items.map((o, i) => (
-            <li key={o.value} id={`${uid}-${i}`} role="option" aria-selected={i === selected} aria-disabled={o.disabled || undefined} data-value={o.value}
-              className={"dd-opt" + (i === active ? " active" : "") + (i === selected ? " sel" : "") + (o.disabled ? " off" : "")}
-              onMouseMove={() => { if (!o.disabled && i !== active) setActive(i); }} onClick={() => choose(i)}>
-              <span>{o.label}</span>{i === selected && <Icon name="check" size={15} />}
-            </li>
-          ))}
-        </ul>, document.body)}
+        searchable ? (
+          <div ref={pop} className="ms-pop" style={place!}
+            onMouseDown={(e) => { if (e.target !== find.current) e.preventDefault(); }}
+            onBlur={(e) => { const to = e.relatedTarget as Node | null; if (!to || (!pop.current?.contains(to) && to !== trigger.current)) { closeList(); onBlur?.(); } }}>
+            <input ref={find} className="input ms-find" aria-label={searchLabel} placeholder={searchLabel + "…"} autoComplete="off" value={q} onChange={(e) => { setQ(e.target.value); onSearch?.(e.target.value); }} onKeyDown={onKeyDown} aria-controls={uid} aria-activedescendant={activeId} />
+            <ul ref={list} id={uid} role="listbox" aria-label={name} className="ms-list">
+              {rows}
+              {!items.length && <li className="ms-empty" role="presentation">{emptyText ?? "Nothing matches your search."}</li>}
+            </ul>
+          </div>
+        ) : (
+          <ul ref={list} id={uid} role="listbox" aria-label={name} className="dd-list" style={place!} onMouseDown={(e) => e.preventDefault()}>{rows}</ul>
+        ), document.body)}
     </>
   );
 }

@@ -30,7 +30,7 @@ export function LimitRules() {
       <Card title="Limit rules" icon="gauge"
         actions={<Button kind="primary" icon="plus" onClick={() => setForm(<RuleForm onClose={close} />)}>Add rule</Button>}>
         <div className="toolbar">
-          <Select label="Account" value={acct} onChange={setAcct} options={[["All", "All accounts"] as [string, string]].concat(s.accounts.map((a) => [a.id, a.name] as [string, string]))} />
+          <Select label="Account" search value={acct} onChange={setAcct} options={[["All", "All accounts"] as [string, string]].concat(s.accounts.map((a) => [a.id, a.name] as [string, string]))} />
           <Field label="Limit group" float="fixed"><Segmented label="Limit group" value={grp} onChange={setGrp} options={([["All", "All"]] as [LimitGroup | "All", string][]).concat(LIMIT_GROUPS.map((g) => [g, GROUP_LABEL[g]] as [LimitGroup, string]))} /></Field>
           <Field label="Show expired" float="fixed"><label className="check box"><input type="checkbox" role="switch" aria-label="Show expired" checked={expired} onChange={(e) => setExpired(e.target.checked)} />{expired ? "On" : "Off"}</label></Field>
           <span className="note grow" role="status">{rules.length} rules</span>

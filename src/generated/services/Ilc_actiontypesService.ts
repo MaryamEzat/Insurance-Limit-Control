@@ -8,6 +8,7 @@ import type { IGetOptions, IGetAllOptions } from '../models/CommonModels';
 import type { IOperationResult } from '@microsoft/power-apps/data';
 import type { Ilc_actiontypesBase, Ilc_actiontypes } from '../models/Ilc_actiontypesModel';
 import { dataSourcesInfo } from '../../../.power/schemas/appschemas/dataSourcesInfo';
+import { deserializeMultiSelectPicklistFields, serializeMultiSelectPicklistFields } from '@microsoft/power-apps/data';
 import { getClient } from '@microsoft/power-apps/data';
 
 
@@ -15,21 +16,28 @@ export class Ilc_actiontypesService {
   private static readonly dataSourceName = 'ilc_actiontypes';
 
   private static readonly client = getClient(dataSourcesInfo);
+  private static readonly multiSelectPicklistFields = ['ilc_levels'] as const;
 
   public static async create(record: Omit<Ilc_actiontypesBase, 'ilc_actiontypeid'>): Promise<IOperationResult<Ilc_actiontypes>> {
-    const result = await Ilc_actiontypesService.client.createRecordAsync<Omit<Ilc_actiontypesBase, 'ilc_actiontypeid'>, Ilc_actiontypes>(
+    const result = await Ilc_actiontypesService.client.createRecordAsync<Record<string, unknown>, Ilc_actiontypes>(
       Ilc_actiontypesService.dataSourceName,
-      record
+      serializeMultiSelectPicklistFields(record as unknown as Record<string, unknown>, Ilc_actiontypesService.multiSelectPicklistFields)
     );
+    if (result.data) {
+      deserializeMultiSelectPicklistFields(result.data as unknown as Record<string, unknown>, Ilc_actiontypesService.multiSelectPicklistFields);
+    }
     return result;
   }
 
   public static async update(id: string, changedFields: Partial<Omit<Ilc_actiontypesBase, 'ilc_actiontypeid'>>): Promise<IOperationResult<Ilc_actiontypes>> {
-    const result = await Ilc_actiontypesService.client.updateRecordAsync<Partial<Omit<Ilc_actiontypesBase, 'ilc_actiontypeid'>>, Ilc_actiontypes>(
+    const result = await Ilc_actiontypesService.client.updateRecordAsync<Record<string, unknown>, Ilc_actiontypes>(
       Ilc_actiontypesService.dataSourceName,
       id,
-      changedFields
+      serializeMultiSelectPicklistFields(changedFields as unknown as Record<string, unknown>, Ilc_actiontypesService.multiSelectPicklistFields)
     );
+    if (result.data) {
+      deserializeMultiSelectPicklistFields(result.data as unknown as Record<string, unknown>, Ilc_actiontypesService.multiSelectPicklistFields);
+    }
     return result;
   }
 
@@ -45,6 +53,9 @@ export class Ilc_actiontypesService {
       id,
       options
     );
+    if (result.data) {
+      deserializeMultiSelectPicklistFields(result.data as unknown as Record<string, unknown>, Ilc_actiontypesService.multiSelectPicklistFields);
+    }
     return result;
   }
 
@@ -53,6 +64,7 @@ export class Ilc_actiontypesService {
       Ilc_actiontypesService.dataSourceName,
       options
     );
+    result.data?.forEach(record => deserializeMultiSelectPicklistFields(record as unknown as Record<string, unknown>, Ilc_actiontypesService.multiSelectPicklistFields));
     return result;
   }
 

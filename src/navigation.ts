@@ -2,7 +2,7 @@ import { GROUP_ORDER, SCREENS, type Perms, type ScreenId } from "./domain/permis
 import type { IconName } from "./ui/icons";
 
 export const SCREEN_ICON: Record<ScreenId, IconName> = {
-  overview: "grid", status: "gauge", drill: "layers", alerts: "bell", actions: "target",
+  overview: "grid", status: "gauge", drill: "layers", alerts: "bell", actions: "target", dashboard: "trend",
   rules: "gauge", subscriptions: "bell", settings: "settings", activity: "doc", mapping: "link",
   patients: "users", drivers: "pie", portfolio: "briefcase", close: "lock",
   flow: "flow", scenarios: "scale", plan: "target", opportunities: "users", execution: "send", learning: "bulb", advisor: "info", integrations: "database",

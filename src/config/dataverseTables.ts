@@ -35,6 +35,12 @@ export const DATAVERSE_TABLES: Record<string, TableRef> = {
     features: ["12 Drill-down", "Limit status by specialty"],
     status: "connected",
   },
+  chargePerPatient: {
+    purpose: "Charge Per Patient: one row per patient per DataDate, account, business unit and department (total charge, number of visits, patient nights, patient code and ID). Holds patient IDs, so read access is limited to the Insurance Limit Control roles. Read, one DataDate at a time, by the Patients screen on the SQL snapshots data set (src/data/dataverse/chargeSnapshotsDataverse.ts loadPatients). Added 24 Dec.",
+    logicalName: "ilc_chargeperpatient",
+    features: ["Patients"],
+    status: "connected",
+  },
   systemUser: {
     purpose: "Signed-in user: its security roles (systemuserroles_association) and teams (teammembership_association). Decides the app role. Also the people picker of Alert subscriptions (enabled users only, read only) and the target of a recipient's lookup. Never written.",
     logicalName: "systemuser",

@@ -8,17 +8,17 @@ export const Ilc_dailystatusesilc_isrushday = {
 } as const;
 export type Ilc_dailystatusesilc_isrushday = keyof typeof Ilc_dailystatusesilc_isrushday;
 export const Ilc_dailystatusesilc_statusexpected = {
-  100000000: 'Notenoughdata',
-  100000001: 'Withinlimit',
+  100000000: 'Not enough data',
+  100000001: 'Within limit',
   100000002: 'Warning',
-  100000003: 'Overlimit'
+  100000003: 'Over limit'
 } as const;
 export type Ilc_dailystatusesilc_statusexpected = keyof typeof Ilc_dailystatusesilc_statusexpected;
 export const Ilc_dailystatusesilc_statustodayst = {
-  100000000: 'Notenoughdata',
-  100000001: 'Withinlimit',
+  100000000: 'Not enough data',
+  100000001: 'Within limit',
   100000002: 'Warning',
-  100000003: 'Overlimit'
+  100000003: 'Over limit'
 } as const;
 export type Ilc_dailystatusesilc_statustodayst = keyof typeof Ilc_dailystatusesilc_statustodayst;
 export const Ilc_dailystatusesstatecode = {
@@ -52,8 +52,6 @@ export interface Ilc_dailystatusesBase {
   ilc_utilizationpercent?: number;
   importsequencenumber?: number;
   overriddencreatedon?: string;
-  ownerid: string;
-  owneridtype: string;
   statecode: Ilc_dailystatusesstatecode;
   statuscode?: Ilc_dailystatusesstatuscode;
   timezoneruleversionnumber?: number;
@@ -82,7 +80,9 @@ export interface Ilc_dailystatuses extends Ilc_dailystatusesBase {
   modifiedon?: string;
   modifiedonbehalfbyname?: string;
   modifiedonbehalfbyyominame: string;
+  ownerid: string;
   owneridname: string;
+  owneridtype: string;
   owneridyominame: string;
   owningbusinessunitname: string;
   statecodename?: string;

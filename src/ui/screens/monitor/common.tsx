@@ -1,7 +1,7 @@
 import { fmtDay, iso } from "../../../domain/calendar";
 import { avgWord, GROUP_LABEL, unitWord } from "../../../domain/constants";
 import { filterLines, totals } from "../../../domain/engine/drill";
-import { detailTotals } from "../../../domain/engine/snapshots";
+import { detailTotals, snapshotPatientsOn } from "../../../domain/engine/snapshots";
 import { avg, int, sar } from "../../../domain/format";
 import { useData } from "../../../state/AppStore";
 import { Button, Card, Empty, Kpi, StatusChip, TONE_OF } from "../../components/primitives";
@@ -13,7 +13,8 @@ export function KeyStrip() {
   const snap = c.source === "snapshot";
   const er = g === "OPD_ER" && !snap ? totals(filterLines(c.x, { vt: "R" }, c.asof), 0).C : 0;
   const all = totals(filterLines(c.x, {}, c.asof), 0), both = g === "OPD_ER" ? all.bothOpdEr : 0;
-  const people = g === "OPD_ER" ? m.N : new Set(filterLines(c.x, {}, c.asof).map((l) => l.patientId)).size;
+  // INP and ICU count patient-nights, so the patients are counted separately: from the stays, or on snapshots from the summary's unique patients.
+  const people = g === "OPD_ER" ? m.N : snap ? snapshotPatientsOn(c.x, c.asof) ?? 0 : new Set(filterLines(c.x, {}, c.asof).map((l) => l.patientId)).size;
   // Snapshots: the OPD / ER split of the charge comes from the details of the same DataDate.
   const split = snap && c.detail.date === iso(c.asof) && c.detail.lines.length ? detailTotals(c.detail.lines).byVt : null;
   const patientsSub = snap ? "OPD + ER, counted once" : `Each patient counted once · ${int(both)} seen in both OPD and ER`;
@@ -45,11 +46,20 @@ export function NoRule() {
 /** A limit group the current data has no source for (INP and ICU on the SQL snapshots). */
 export function NoSource() {
   const c = useData();
+  const g = c.sel.group, word = GROUP_LABEL[g];
+  const seen = c.snap?.deptSeen || [];
+  const mine = seen.filter((d) => d.group === g), rows = mine.reduce((a, d) => a + d.rows, 0);
+  const list = (xs: typeof seen) => xs.slice(0, 8).map((d) => `${d.department || "(empty)"} (${int(d.rows)})`).join(", ") + (xs.length > 8 ? ", …" : "");
+  // Say which of the two causes it is, from what the month's rows actually contain.
+  const why = !seen.length
+    ? "This month has no summary rows yet."
+    : rows
+      ? `${int(rows)} row${rows === 1 ? "" : "s"} of Charge Per Unique Patient (${list(mine)}) map to ${word}, but the Patient Nights column is empty or 0 on all of them.`
+      : `No Department value in this month's rows maps to ${word}. The values found are: ${list(seen)}. Map the ${word} department in Department groups, or check the spelling in the table.`;
   return (
     <Card>
       <Empty title="No data source yet" icon="database">
-        {GROUP_LABEL[c.sel.group]} is counted per patient-night. The SQL snapshots (Charge Per Unique Patient) cover OPD and ER only and have no
-        patient-nights, so there are no {GROUP_LABEL[c.sel.group]} figures yet. They appear here once an INP and ICU source is connected.
+        {word} is counted per patient-night, so a row is used only when its Patient Nights is above 0. {why}
       </Empty>
     </Card>
   );

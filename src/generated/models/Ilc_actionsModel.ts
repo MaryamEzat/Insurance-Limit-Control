@@ -9,20 +9,20 @@ export const Ilc_actionsilc_direction = {
 } as const;
 export type Ilc_actionsilc_direction = keyof typeof Ilc_actionsilc_direction;
 export const Ilc_actionsilc_ownerteam = {
-  100000000: 'Insuranceteam',
-  100000001: 'OPDCoordinatorsoftheBU',
-  100000002: 'OPDCoordinators',
-  100000003: 'ContactCenterlead',
-  100000004: 'CRMCampaignManager',
+  100000000: 'Insurance team',
+  100000001: 'OPD Coordinators of the BU',
+  100000002: 'OPD Coordinators',
+  100000003: 'Contact Center lead',
+  100000004: 'CRM Campaign Manager',
   100000005: 'Management'
 } as const;
 export type Ilc_actionsilc_ownerteam = keyof typeof Ilc_actionsilc_ownerteam;
 export const Ilc_actionsilc_status = {
   100000000: 'Open',
   100000001: 'Acknowledged',
-  100000002: 'Inprogress',
+  100000002: 'In progress',
   100000003: 'Done',
-  100000004: 'Notfeasible'
+  100000004: 'Not feasible'
 } as const;
 export type Ilc_actionsilc_status = keyof typeof Ilc_actionsilc_status;
 export const Ilc_actionsstatecode = {
@@ -45,6 +45,7 @@ export interface Ilc_actionsBase {
   ilc_averageafter?: number;
   ilc_averagebefore?: number;
   "ilc_Batch@odata.bind"?: string;
+  ilc_businessunitname?: string;
   ilc_charge?: number;
   ilc_diagnosiscode?: string;
   ilc_diagnosisname?: string;
@@ -65,8 +66,6 @@ export interface Ilc_actionsBase {
   ilc_status: Ilc_actionsilc_status;
   importsequencenumber?: number;
   overriddencreatedon?: string;
-  ownerid: string;
-  owneridtype: string;
   statecode: Ilc_actionsstatecode;
   statuscode?: Ilc_actionsstatuscode;
   timezoneruleversionnumber?: number;
@@ -97,7 +96,9 @@ export interface Ilc_actions extends Ilc_actionsBase {
   modifiedon?: string;
   modifiedonbehalfbyname?: string;
   modifiedonbehalfbyyominame: string;
+  ownerid: string;
   owneridname: string;
+  owneridtype: string;
   owneridyominame: string;
   owningbusinessunitname: string;
   statecodename?: string;

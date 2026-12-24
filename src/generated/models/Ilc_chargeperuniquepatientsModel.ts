@@ -17,6 +17,7 @@ export interface Ilc_chargeperuniquepatientsBase {
   "ilc_AccountName@odata.bind"?: string;
   "ilc_BusinessUnit@odata.bind"?: string;
   ilc_charge?: number;
+  ilc_chargepernight?: number;
   ilc_chargeperuniquepatient1?: number;
   ilc_chargeperuniquepatientid: string;
   ilc_chargeperuniquepatientname?: string;
@@ -24,11 +25,10 @@ export interface Ilc_chargeperuniquepatientsBase {
   ilc_datadate?: string;
   ilc_datemonth?: number;
   ilc_department?: string;
+  ilc_patientnights?: number;
   ilc_uniquepatient?: number;
   importsequencenumber?: number;
   overriddencreatedon?: string;
-  ownerid: string;
-  owneridtype: string;
   statecode: Ilc_chargeperuniquepatientsstatecode;
   statuscode?: Ilc_chargeperuniquepatientsstatuscode;
   timezoneruleversionnumber?: number;
@@ -48,7 +48,9 @@ export interface Ilc_chargeperuniquepatients extends Ilc_chargeperuniquepatients
   modifiedon?: string;
   modifiedonbehalfbyname?: string;
   modifiedonbehalfbyyominame: string;
+  ownerid: string;
   owneridname: string;
+  owneridtype: string;
   owneridyominame: string;
   owningbusinessunitname: string;
   statecodename?: string;

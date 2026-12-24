@@ -253,8 +253,8 @@ function ContextBar() {
   const [open, setOpen] = useState(false);
   useEffect(() => { setOpen(false); }, [c.screen]);
   const s = c.screen, wide = s === "overview" || s === "portfolio";
-  // Settings screens have no filter bar.
-  if (s === "rules" || s === "subscriptions" || s === "settings" || s === "activity" || s === "mapping") return null;
+  // Settings screens have no filter bar, and neither has the Dashboard (the Power BI report has its own filters).
+  if (s === "dashboard" || s === "rules" || s === "subscriptions" || s === "settings" || s === "activity" || s === "mapping") return null;
   if (s === "integrations") return <AsOfOnly />;
   const accts = c.data.setup.accounts.filter((a) => a.active);
   const pick = (k: "accountId" | "buId" | "group", v: string) => {

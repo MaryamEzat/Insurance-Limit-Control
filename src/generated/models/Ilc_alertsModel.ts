@@ -4,9 +4,9 @@
  */
 export const Ilc_alertsilc_severity = {
   100000000: 'Warning',
-  100000001: 'Overlimit',
-  100000002: 'Expectedwarning',
-  100000003: 'Expectedoverlimit'
+  100000001: 'Over limit',
+  100000002: 'Expected warning',
+  100000003: 'Expected over limit'
 } as const;
 export type Ilc_alertsilc_severity = keyof typeof Ilc_alertsilc_severity;
 export const Ilc_alertsstatecode = {
@@ -32,8 +32,6 @@ export interface Ilc_alertsBase {
   ilc_triggertext?: string;
   importsequencenumber?: number;
   overriddencreatedon?: string;
-  ownerid: string;
-  owneridtype: string;
   statecode: Ilc_alertsstatecode;
   statuscode?: Ilc_alertsstatuscode;
   timezoneruleversionnumber?: number;
@@ -56,7 +54,9 @@ export interface Ilc_alerts extends Ilc_alertsBase {
   modifiedon?: string;
   modifiedonbehalfbyname?: string;
   modifiedonbehalfbyyominame: string;
+  ownerid: string;
   owneridname: string;
+  owneridtype: string;
   owneridyominame: string;
   owningbusinessunitname: string;
   statecodename?: string;

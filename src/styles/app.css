@@ -174,6 +174,15 @@ svg text { font-family: Urbanist, "Segoe UI", sans-serif; }
 /* ---------- Cards and KPIs ---------- */
 .card { min-width: 0; border-radius: var(--r-card); border: 1px solid var(--card-border); background: linear-gradient(145deg, rgb(var(--glass) / .9), rgb(var(--glass-2) / .7)); box-shadow: var(--card-shadow); padding: 18px; }
 .card.flush { padding: 0; overflow: hidden; }
+/* Dashboard: the Power BI report fills the space under the title; the loading note sits on top until the frame has loaded. */
+.pbi { position: relative; }
+.pbi-box { position: relative; overflow: hidden; height: calc(100dvh - 190px); min-height: 480px; }
+/* The frame is 1/zoom times the box and scaled back down by zoom, so a smaller zoom shows more of the report page. */
+.pbi-frame { display: block; width: calc(100% / var(--z, 1)); height: calc(100% / var(--z, 1)); border: 0; background: var(--surface); transform: scale(var(--z, 1)); transform-origin: 0 0; }
+.zoom { display: inline-flex; align-items: center; gap: 6px; }
+.zoom-val { min-width: 48px; text-align: center; font-weight: 600; font-size: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.pbi-wait { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; background: var(--surface); color: var(--ink-3); pointer-events: none; text-align: center; }
+.pbi .empty { padding: 48px 20px; }
 .card-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
 .card-head .ic { width: 38px; height: 38px; flex: none; border-radius: 19px; background: var(--primary-soft); color: var(--primary); display: grid; place-items: center; }
 .card-head .tt { min-width: 0; flex: 1 1 240px; }
@@ -232,6 +241,7 @@ button.chip { cursor: pointer; }
 
 /* ---------- Buttons and controls ---------- */
 .btn { height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 16px; border-radius: var(--r-ctl); border: 1px solid var(--line-2); background: var(--surface); color: var(--ink-3); font-weight: 600; font-size: 14px; cursor: pointer; white-space: nowrap; }
+a.btn { text-decoration: none; }
 .btn:hover { border-color: var(--line); color: var(--ink-1); background: var(--surface-2); }
 .btn.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 .btn.primary:hover { background: var(--primary-d); border-color: var(--primary-d); }

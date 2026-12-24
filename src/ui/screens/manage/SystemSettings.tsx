@@ -218,7 +218,7 @@ function SnapshotFeed() {
         <tbody>{([
           ["DataDate loaded more than once", i.duplicates + c.detail.duplicates, "The copy loaded last is used; older copies are ignored."],
           ["Contractor or department not mapped", c.unmapped.codes.reduce((a, u) => a + u.visits, 0), "Left out and listed under Unmapped source values."],
-          ["INP or ICU rows", i.unsupported.reduce((a, u) => a + u.rows, 0), "Not used: INP and ICU are limited per patient-night, and the source has no patient-nights yet."],
+          ["INP or ICU rows without patient-nights", i.unsupported.reduce((a, u) => a + u.rows, 0), `Not used: INP and ICU are limited per patient-night, so a row with an empty or zero Patient Nights cannot be counted. ${int(i.nightRows)} INP or ICU row${i.nightRows === 1 ? " is" : "s are"} counted.`],
           ["Days without a snapshot", missing.length, "The change between the snapshots before and after is spread evenly over the days in between."],
         ] as [string, number, string][]).map((r) => <tr key={r[0]}><td>{r[0]}</td><td className="n"><b>{int(r[1])}</b></td><td>{r[2]}</td></tr>)}</tbody></table></div>
       <p className="note" style={{ marginTop: 8 }}>{i.buIds.length ? `The snapshot rows carry a business unit (${i.buIds.length} in this month): each unit is judged by its own rule, or by an "All" rule. "All hospitals" is the units added together, so a patient seen in two units counts in both.` : 'No snapshot row has a business unit yet, so the figures are shown for "All hospitals" and judged against rules for all business units.'}{i.merged.length ? ` Several source departments are counted in one limit group (${i.merged.join("; ")}): their patients are added, so a patient in both may count twice.` : ""}</p>

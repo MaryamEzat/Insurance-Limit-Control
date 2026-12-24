@@ -1,6 +1,6 @@
 {
   "name": "businessunit",
-  "title": "BusinessUnits",
+  "title": "Business Units",
   "schema": {
     "type": "array",
     "items": {
@@ -607,7 +607,8 @@
             "Project",
             "OVR",
             "Leadership Practice",
-            "Collection"
+            "Collection",
+            "Laptop"
           ],
           "x-ms-enum-values": [
             989230002,
@@ -624,9 +625,11 @@
             999740003,
             989230001,
             989230005,
-            989230006
+            989230006,
+            999740009
           ],
           "Color": [
+            null,
             null,
             null,
             null,

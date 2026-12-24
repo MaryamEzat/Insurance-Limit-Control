@@ -174,6 +174,20 @@
           "x-ms-schema-name": "ilc_DoctorName",
           "maxLength": 100
         },
+        "ilc_doctorpatientnights": {
+          "type": "string",
+          "title": "Doctor Patient Nights",
+          "x-ms-dataverse-attribute": "ilc_doctorpatientnights",
+          "x-ms-dataverse-type": "IntegerType",
+          "x-ms-schema-name": "ilc_DoctorPatientNights"
+        },
+        "ilc_doctoruniquepatients": {
+          "type": "string",
+          "title": "Doctor Unique Patients",
+          "x-ms-dataverse-attribute": "ilc_doctoruniquepatients",
+          "x-ms-dataverse-type": "IntegerType",
+          "x-ms-schema-name": "ilc_DoctorUniquePatients"
+        },
         "ilc_medicaldepartment": {
           "type": "string",
           "title": "Medical Department",
@@ -204,6 +218,20 @@
           "x-ms-dataverse-type": "StringType",
           "x-ms-schema-name": "ilc_Specialty",
           "maxLength": 100
+        },
+        "ilc_specialtypatientnights": {
+          "type": "string",
+          "title": "Specialty Patient Nights",
+          "x-ms-dataverse-attribute": "ilc_specialtypatientnights",
+          "x-ms-dataverse-type": "IntegerType",
+          "x-ms-schema-name": "ilc_SpecialtyPatientNights"
+        },
+        "ilc_specialtyuniquepatients": {
+          "type": "string",
+          "title": "Specialty Unique Patients",
+          "x-ms-dataverse-attribute": "ilc_specialtyuniquepatients",
+          "x-ms-dataverse-type": "IntegerType",
+          "x-ms-schema-name": "ilc_SpecialtyUniquePatients"
         },
         "ilc_uniquepatient": {
           "type": "string",

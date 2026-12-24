@@ -5,6 +5,13 @@
  */
 
 export const dataSourcesInfo = {
+  "businessunits": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "businessunitid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
   "cr301_accounts": {
     "tableId": "",
     "version": "",
@@ -33,13 +40,6 @@ export const dataSourcesInfo = {
     "dataSourceType": "Dataverse",
     "apis": {}
   },
-  "ilc_changelogs": {
-    "tableId": "",
-    "version": "",
-    "primaryKey": "ilc_changelogid",
-    "dataSourceType": "Dataverse",
-    "apis": {}
-  },
   "ilc_alerts": {
     "tableId": "",
     "version": "",
@@ -54,10 +54,17 @@ export const dataSourcesInfo = {
     "dataSourceType": "Dataverse",
     "apis": {}
   },
-  "businessunits": {
+  "ilc_changelogs": {
     "tableId": "",
     "version": "",
-    "primaryKey": "businessunitid",
+    "primaryKey": "ilc_changelogid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "ilc_chargeperpatients": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "ilc_chargeperpatientid",
     "dataSourceType": "Dataverse",
     "apis": {}
   },
@@ -89,6 +96,13 @@ export const dataSourcesInfo = {
     "dataSourceType": "Dataverse",
     "apis": {}
   },
+  "ilc_generalsettings": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "ilc_generalsettingid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
   "ilc_limitrules": {
     "tableId": "",
     "version": "",
@@ -103,10 +117,10 @@ export const dataSourcesInfo = {
     "dataSourceType": "Dataverse",
     "apis": {}
   },
-  "ilc_generalsettings": {
+  "systemusers": {
     "tableId": "",
     "version": "",
-    "primaryKey": "ilc_generalsettingid",
+    "primaryKey": "systemuserid",
     "dataSourceType": "Dataverse",
     "apis": {}
   },
@@ -114,13 +128,6 @@ export const dataSourcesInfo = {
     "tableId": "",
     "version": "",
     "primaryKey": "teamid",
-    "dataSourceType": "Dataverse",
-    "apis": {}
-  },
-  "systemusers": {
-    "tableId": "",
-    "version": "",
-    "primaryKey": "systemuserid",
     "dataSourceType": "Dataverse",
     "apis": {}
   }

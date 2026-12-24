@@ -9,6 +9,7 @@ import { Button, Card, Empty } from "./ui/components/primitives";
 import { Overview } from "./ui/screens/monitor/Overview";
 import { LimitStatus } from "./ui/screens/monitor/LimitStatus";
 import { DrillDown } from "./ui/screens/monitor/DrillDown";
+import { Dashboard } from "./ui/screens/monitor/Dashboard";
 import { Patients } from "./ui/screens/monitor/Patients";
 import { Drivers } from "./ui/screens/monitor/Drivers";
 import { Portfolio } from "./ui/screens/monitor/Portfolio";
@@ -26,7 +27,7 @@ import { Mapping } from "./ui/screens/manage/Mapping";
 import { Integrations } from "./ui/screens/manage/Integrations";
 
 const SCREEN: Record<ScreenId, ComponentType> = {
-  overview: Overview, status: LimitStatus, drill: DrillDown, alerts: Alerts, actions: Actions,
+  overview: Overview, status: LimitStatus, drill: DrillDown, alerts: Alerts, actions: Actions, dashboard: Dashboard,
   rules: LimitRules, subscriptions: Alerts, settings: SystemSettings, activity: ActivityLog, mapping: Mapping,
   patients: Patients, drivers: Drivers, portfolio: Portfolio, close: MonthClose,
   flow: DecisionFlow, scenarios: Scenarios, plan: ActionCenter, opportunities: Opportunities, execution: Execution, learning: Learning, advisor: Advisor,

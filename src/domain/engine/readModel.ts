@@ -11,8 +11,9 @@ import { GROUP_UNIT } from "../constants";
 import type { ChargeLine, DotcareFeed, LimitGroup, NightStay, Setup, Visit } from "../types";
 import { buildResolver, unitResolver } from "./mapping";
 
-export type VT = "E" | "F" | "R" | "I" | "C";
-export const VT_LABEL: Record<VT, string> = { E: "OPD examination", F: "OPD follow-up", R: "ER", I: "INP", C: "ICU" };
+/** Visit type. "U" (CCU) exists only on SQL snapshot details: it is the CCU part of the ICU limit. */
+export type VT = "E" | "F" | "R" | "I" | "C" | "U";
+export const VT_LABEL: Record<VT, string> = { E: "OPD examination", F: "OPD follow-up", R: "ER", I: "INP", C: "ICU", U: "CCU" };
 
 export interface ResolvedLine extends ChargeLine {
   vt: VT;
@@ -58,6 +59,8 @@ export interface RuleIndex {
    * as daily figures, nor used for the 7-day pace.
    */
   snaps?: number[];
+  /** SQL snapshots only: unique patients on each snapshot day (for INP and ICU, where the count above is patient-nights). */
+  snapPatients?: Record<number, number>;
 }
 
 export interface DataQuality {

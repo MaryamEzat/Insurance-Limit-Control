@@ -357,11 +357,37 @@ export interface SnapshotSummaryRow {
   charge: number;
   /** Distinct patients, already deduplicated in SQL. Never rebuilt from the details. */
   uniquePatients: number;
+  /**
+   * Patient-nights of an INP or ICU row (month to date, like the charge). 0 on OPD and ER rows and on rows loaded before
+   * the column was filled. INP and ICU are counted per patient-night, so a night row with 0 here cannot be used.
+   */
+  patientNights?: number;
   /** When the row was loaded; the latest copy wins if a DataDate was loaded twice. */
   createdOn: string;
   /** Business Unit lookup (the id of the Dataverse business unit). Empty on rows loaded before the column was filled. */
   buId?: string;
   /** Account Name lookup: the name of the account it points to, and its row id. Used when Contractor Name is empty. */
+  accountName?: string;
+  accountRef?: string;
+}
+
+/**
+ * One row of Charge Per Patient: the month-to-date charge of ONE patient in one account, business unit and department on
+ * one DataDate. Holds patient IDs, so only the Insurance Limit Control roles may read the table.
+ */
+export interface PatientSnapshotRow {
+  id: string;
+  dataDate: string;
+  /** Patient code shown to people (for example the MRN), and the numeric patient ID. */
+  patientCode: string;
+  patientId: string;
+  department: string;
+  visits: number;
+  /** Patient-nights of an INP or ICU row. 0 on OPD and ER rows. */
+  nights: number;
+  charge: number;
+  createdOn: string;
+  buId?: string;
   accountName?: string;
   accountRef?: string;
 }
@@ -379,6 +405,15 @@ export interface SnapshotDetailRow {
   serviceName: string;
   charge: number;
   uniquePatients: number;
+  /**
+   * Exact counts of the whole doctor and the whole specialty (every row of the same doctor or specialty carries the
+   * same number), so a doctor or specialty row of the drill-down shows exact patients. Nights are for INP and ICU.
+   * Missing on rows loaded before the columns were filled.
+   */
+  doctorPatients?: number;
+  specialtyPatients?: number;
+  doctorNights?: number;
+  specialtyNights?: number;
   createdOn: string;
   /** Same as on the summary rows. */
   buId?: string;

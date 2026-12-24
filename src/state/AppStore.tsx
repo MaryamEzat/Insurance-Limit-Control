@@ -748,8 +748,8 @@ function useAppState() {
       const now = new Date().toISOString(), daily: DailyResult[] = [];
       data.setup.accounts.filter((a) => a.active).forEach((a) => data.bus.filter((b) => b.active).forEach((b) => LIMIT_GROUPS.forEach((g) => {
         const r = ruleOnDay(data.setup, a.id, b.id, g, asof);
-        // A group the data has no source for (INP and ICU on the SQL snapshots) has nothing to store.
-        if (!r || (snapMode && GROUP_UNIT[g] === "night")) return;
+        // A group the data has no source for (INP and ICU while no snapshot of the month has patient-nights) has nothing to store.
+        if (!r || (snapMode && GROUP_UNIT[g] === "night" && !snapModel?.info.nightRowsBy[g])) return;
         const x = indexOf(ruleKey(a.id, b.id, g)), e = evaluate(x, r, asof, data.setup.general.forecastMethod);
         daily.push({
           ruleId: r.id, date: iso(asof), lastRefresh: now, count: e.N, charge: e.C, limit: r.limit, average: e.avg, headroom: e.headroom, used: e.util, loss: e.loss,
@@ -840,9 +840,10 @@ function useAppState() {
     source: (snapMode ? "snapshot" : "patients") as "snapshot" | "patients",
     /**
      * True for a limit group the current data has no source for: on the SQL snapshots, INP and ICU (they count
-     * patient-nights, which the snapshots do not have). Shown as "No data source yet", never as Not enough data.
+     * patient-nights) while no snapshot of the month has a Patient Nights figure for that group yet. Shown as "No data
+     * source yet", never as Not enough data. Judged per group: once an INP row has nights, INP shows its figures like OPD & ER.
      */
-    noSource: (g: LimitGroup | "All") => snapMode && g !== "All" && GROUP_UNIT[g] === "night",
+    noSource: (g: LimitGroup | "All") => snapMode && g !== "All" && GROUP_UNIT[g] === "night" && !snapModel?.info.nightRowsBy[g],
     snap: snapModel?.info || null, snapKind: data?.snap?.kind || null,
     /** Snapshot details of the selected rule for the as-of day (`all`: every account and group). */
     detail: { date: detailRows?.date || null, wanted: detailDate, loading: detailState.loading, error: detailState.error, retry: () => { detailAhead.current = null; setDetailTry((n) => n + 1); }, lines: detailLines, all: details?.lines || [], duplicates: details?.duplicates || 0 },

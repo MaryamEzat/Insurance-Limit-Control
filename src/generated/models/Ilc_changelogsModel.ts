@@ -27,8 +27,6 @@ export interface Ilc_changelogsBase {
   ilc_tablename?: string;
   importsequencenumber?: number;
   overriddencreatedon?: string;
-  ownerid: string;
-  owneridtype: string;
   statecode: Ilc_changelogsstatecode;
   statuscode?: Ilc_changelogsstatuscode;
   timezoneruleversionnumber?: number;
@@ -48,7 +46,9 @@ export interface Ilc_changelogs extends Ilc_changelogsBase {
   modifiedon?: string;
   modifiedonbehalfbyname?: string;
   modifiedonbehalfbyyominame: string;
+  ownerid: string;
   owneridname: string;
+  owneridtype: string;
   owneridyominame: string;
   owningbusinessunitname: string;
   statecodename?: string;

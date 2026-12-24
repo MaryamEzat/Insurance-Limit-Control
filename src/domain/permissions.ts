@@ -14,7 +14,7 @@ import { ROLE_LABEL } from "./constants";
 import { ILC_ROLE_NAMES } from "./securityRoles";
 
 export type ScreenId =
-  | "overview" | "status" | "drill" | "alerts" | "actions"
+  | "overview" | "status" | "drill" | "alerts" | "actions" | "dashboard"
   | "rules" | "subscriptions" | "settings" | "activity" | "mapping"
   // Later phases: kept in the code, hidden in Phase 1 (shown only when Test tools turns them on).
   | "patients" | "drivers" | "portfolio" | "close"
@@ -30,13 +30,15 @@ export const SCREENS: Record<ScreenId, { title: string; group: ScreenGroup; menu
   drill: { title: "Drill-down", group: "Monitor" },
   alerts: { title: "Alerts", group: "Monitor" },
   actions: { title: "Actions", group: "Monitor" },
+  dashboard: { title: "Dashboard", group: "Monitor" },
   rules: { title: "Limit rules", group: "Settings" },
   // A tab of the Alerts screen (Alerts › Subscriptions), not a menu item of its own.
   subscriptions: { title: "Alert subscriptions", group: "Monitor", menu: false },
   settings: { title: "System settings", group: "Settings" },
   activity: { title: "Activity log", group: "Settings" },
   mapping: { title: "Dotcare mapping", group: "Settings", menu: false },
-  patients: { title: "Patients", group: "Later phases" },
+  // Charge Per Patient holds patient IDs: Admin and User only (see INSURANCE_PHASE1). A coordinator gets it with the later-phase screens.
+  patients: { title: "Patients", group: "Monitor" },
   drivers: { title: "Drivers", group: "Later phases" },
   portfolio: { title: "Portfolio", group: "Later phases" },
   close: { title: "Month close", group: "Later phases" },
@@ -52,9 +54,11 @@ export const SCREENS: Record<ScreenId, { title: string; group: ScreenGroup; menu
 /** Sidebar order: daily work first, settings after, later-phase screens (Test tools only) last. */
 export const GROUP_ORDER = ["Monitor", "Settings", "Later phases"] as const;
 
-const PHASE1: ScreenId[] = ["overview", "status", "drill", "alerts", "actions"];
+const PHASE1: ScreenId[] = ["overview", "status", "drill", "alerts", "actions", "dashboard"];
 const SETTINGS: ScreenId[] = ["rules", "subscriptions", "settings", "activity", "mapping"];
-const LATER_INSURANCE: ScreenId[] = ["patients", "drivers", "portfolio", "close", "flow", "scenarios", "plan", "opportunities", "execution", "learning", "advisor", "integrations"];
+/** The Insurance team (Admin, User) also sees Patients in Phase 1: it reads Charge Per Patient, which only these roles may read. */
+const INSURANCE_PHASE1: ScreenId[] = PHASE1.concat(["patients"]);
+const LATER_INSURANCE: ScreenId[] = ["drivers", "portfolio", "close", "flow", "scenarios", "plan", "opportunities", "execution", "learning", "advisor", "integrations"];
 const LATER_MGMT: ScreenId[] = ["drivers", "portfolio", "close", "flow", "scenarios", "plan", "execution", "learning", "advisor"];
 
 export interface Role {
@@ -113,8 +117,8 @@ export interface Perms {
 export function permsFor(roleId: string, laterPhases = false): Perms {
   const k = roleKey(roleId), admin = k === "admin", ins = admin || k === "analyst", co = k === "coord", mgmt = k === "mgmt", viewer = k === "viewer";
   const screens: ScreenId[] =
-    admin ? PHASE1.concat(SETTINGS, laterPhases ? LATER_INSURANCE : [])
-    : ins ? PHASE1.concat(laterPhases ? LATER_INSURANCE : [])
+    admin ? INSURANCE_PHASE1.concat(SETTINGS, laterPhases ? LATER_INSURANCE : [])
+    : ins ? INSURANCE_PHASE1.concat(laterPhases ? LATER_INSURANCE : [])
     : viewer ? PHASE1.slice()
     : co ? PHASE1.concat(laterPhases ? ["patients"] : [])
     : mgmt ? PHASE1.concat(laterPhases ? LATER_MGMT : [])

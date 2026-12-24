@@ -17,12 +17,19 @@
  *   ilc_accountname    "Account Name": read as _ilc_accountname_value (its row id) and, when the service returns it with the row,
  *                      ilc_accountnamename (its name). The name is not put in $select: a lookup's name column is not a real column.
  * Contractor Name (text) stays; newer loads may leave it empty, then the account comes from the Account Name lookup.
+ *
+ * Added on 24 Dec:
+ *   summary  ilc_patientnights (INP and ICU count patient-nights; it is 0 on OPD and ER rows)
+ *   details  ilc_doctoruniquepatients, ilc_specialtyuniquepatients, ilc_doctorpatientnights, ilc_specialtypatientnights:
+ *            the exact count of the whole doctor or specialty, repeated on each of its rows
+ *   patients ilc_chargeperpatient (Charge Per Patient): one row per patient, read by the Patients screen only (loadPatients)
  */
+import { Ilc_chargeperpatientsService } from "../../generated/services/Ilc_chargeperpatientsService";
 import { Ilc_chargeperuniquepatientdetailsesService } from "../../generated/services/Ilc_chargeperuniquepatientdetailsesService";
 import { Ilc_chargeperuniquepatientsService } from "../../generated/services/Ilc_chargeperuniquepatientsService";
 import type { IGetAllOptions } from "../../generated/models/CommonModels";
 import { normalizeDataDate } from "../../domain/engine/snapshots";
-import type { SnapshotDetailRow, SnapshotSummaryRow } from "../../domain/types";
+import type { PatientSnapshotRow, SnapshotDetailRow, SnapshotSummaryRow } from "../../domain/types";
 import type { ChargeSnapshotRepository } from "../repositories";
 
 interface Page<T> { success: boolean; data?: T[]; skipToken?: string; error?: { message?: string } }
@@ -67,6 +74,7 @@ const addDays = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z") 
 /** Rows whose DataDate falls on `from`..`to` once normalised (±12 h around UTC midnight). */
 const dateFilter = (from: string, to: string) => `statecode eq 0 and ilc_datadate ge ${addDays(from, -1)}T12:00:00Z and ilc_datadate lt ${to}T12:00:00Z`;
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const opt = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 const text = (v: unknown) => (typeof v === "string" ? v : v == null ? "" : String(v));
 
 export class DataverseChargeSnapshotRepository implements ChargeSnapshotRepository {
@@ -74,21 +82,21 @@ export class DataverseChargeSnapshotRepository implements ChargeSnapshotReposito
 
   async loadSummary(from: string, to: string): Promise<SnapshotSummaryRow[]> {
     const rows = await readAll("Charge Per Unique Patient", (o) => Ilc_chargeperuniquepatientsService.getAll(o), {
-      select: ["ilc_chargeperuniquepatientid", "ilc_datadate", "ilc_contractorname", "ilc_department", "ilc_charge", "ilc_uniquepatient", "createdon", "_ilc_businessunit_value", "_ilc_accountname_value"],
+      select: ["ilc_chargeperuniquepatientid", "ilc_datadate", "ilc_contractorname", "ilc_department", "ilc_charge", "ilc_uniquepatient", "ilc_patientnights", "createdon", "_ilc_businessunit_value", "_ilc_accountname_value"],
       filter: dateFilter(from, to),
     });
     const out: SnapshotSummaryRow[] = [];
     rows.forEach((r) => {
       const dataDate = normalizeDataDate(r.ilc_datadate);
       if (!dataDate || dataDate < from || dataDate > to) return;
-      out.push({ id: r.ilc_chargeperuniquepatientid, dataDate, contractor: text(r.ilc_contractorname), department: text(r.ilc_department), charge: num(r.ilc_charge), uniquePatients: num(r.ilc_uniquepatient), createdOn: text(r.createdon), buId: text(r._ilc_businessunit_value), accountName: text(r.ilc_accountnamename), accountRef: text(r._ilc_accountname_value) });
+      out.push({ id: r.ilc_chargeperuniquepatientid, dataDate, contractor: text(r.ilc_contractorname), department: text(r.ilc_department), charge: num(r.ilc_charge), uniquePatients: num(r.ilc_uniquepatient), patientNights: num(r.ilc_patientnights), createdOn: text(r.createdon), buId: text(r._ilc_businessunit_value), accountName: text(r.ilc_accountnamename), accountRef: text(r._ilc_accountname_value) });
     });
     return out;
   }
 
   async loadDetails(dataDate: string): Promise<SnapshotDetailRow[]> {
     const rows = await readAll("Charge Per Unique Patient Details", (o) => Ilc_chargeperuniquepatientdetailsesService.getAll(o), {
-      select: ["ilc_chargeperuniquepatientdetailsid", "ilc_datadate", "ilc_contractorname", "ilc_medicaldepartment", "ilc_specialty", "ilc_doctorkey", "ilc_doctorname", "ilc_serviceid", "ilc_servicename", "ilc_charge", "ilc_uniquepatient", "createdon", "_ilc_businessunit_value", "_ilc_accountname_value"],
+      select: ["ilc_chargeperuniquepatientdetailsid", "ilc_datadate", "ilc_contractorname", "ilc_medicaldepartment", "ilc_specialty", "ilc_doctorkey", "ilc_doctorname", "ilc_serviceid", "ilc_servicename", "ilc_charge", "ilc_uniquepatient", "ilc_doctoruniquepatients", "ilc_specialtyuniquepatients", "ilc_doctorpatientnights", "ilc_specialtypatientnights", "createdon", "_ilc_businessunit_value", "_ilc_accountname_value"],
       filter: dateFilter(dataDate, dataDate),
     });
     const out: SnapshotDetailRow[] = [];
@@ -99,8 +107,31 @@ export class DataverseChargeSnapshotRepository implements ChargeSnapshotReposito
         id: r.ilc_chargeperuniquepatientdetailsid, dataDate: d, contractor: text(r.ilc_contractorname), medicalDepartment: text(r.ilc_medicaldepartment),
         specialty: text(r.ilc_specialty), doctorKey: r.ilc_doctorkey == null ? "" : String(r.ilc_doctorkey), doctorName: text(r.ilc_doctorname),
         serviceId: r.ilc_serviceid == null ? "" : String(r.ilc_serviceid), serviceName: text(r.ilc_servicename),
-        charge: num(r.ilc_charge), uniquePatients: num(r.ilc_uniquepatient), createdOn: text(r.createdon),
+        charge: num(r.ilc_charge), uniquePatients: num(r.ilc_uniquepatient),
+        // A missing count stays undefined (not 0): the drill-down then keeps "—" instead of showing a wrong 0.
+        doctorPatients: opt(r.ilc_doctoruniquepatients), specialtyPatients: opt(r.ilc_specialtyuniquepatients),
+        doctorNights: opt(r.ilc_doctorpatientnights), specialtyNights: opt(r.ilc_specialtypatientnights),
+        createdOn: text(r.createdon),
         buId: text(r._ilc_businessunit_value), accountName: text(r.ilc_accountnamename), accountRef: text(r._ilc_accountname_value),
+      });
+    });
+    return out;
+  }
+
+  /** Charge Per Patient of one DataDate (one row per patient and department). Read only; patient IDs, so Insurance Limit Control roles only. */
+  async loadPatients(dataDate: string): Promise<PatientSnapshotRow[]> {
+    const rows = await readAll("Charge Per Patient", (o) => Ilc_chargeperpatientsService.getAll(o), {
+      select: ["ilc_chargeperpatientid", "ilc_datadate", "ilc_patientcode", "ilc_patientid", "ilc_department", "ilc_noofvisit", "ilc_patientnights", "ilc_totalcharge", "createdon", "_ilc_businessunit_value", "_ilc_account_value"],
+      filter: dateFilter(dataDate, dataDate),
+    });
+    const out: PatientSnapshotRow[] = [];
+    rows.forEach((r) => {
+      const d = normalizeDataDate(r.ilc_datadate);
+      if (d !== dataDate) return;
+      out.push({
+        id: r.ilc_chargeperpatientid, dataDate: d, patientCode: text(r.ilc_patientcode), patientId: r.ilc_patientid == null ? "" : String(r.ilc_patientid),
+        department: text(r.ilc_department), visits: num(r.ilc_noofvisit), nights: num(r.ilc_patientnights), charge: num(r.ilc_totalcharge), createdOn: text(r.createdon),
+        buId: text(r._ilc_businessunit_value), accountName: text(r.ilc_accountname), accountRef: text(r._ilc_account_value),
       });
     });
     return out;

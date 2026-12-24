@@ -17,11 +17,11 @@ export const Ilc_actiontypesilc_levels = {
 } as const;
 export type Ilc_actiontypesilc_levels = keyof typeof Ilc_actiontypesilc_levels;
 export const Ilc_actiontypesilc_ownerteam = {
-  100000000: 'Insuranceteam',
-  100000001: 'OPDCoordinatorsoftheBU',
-  100000002: 'OPDCoordinators',
-  100000003: 'ContactCenterlead',
-  100000004: 'CRMCampaignManager',
+  100000000: 'Insurance team',
+  100000001: 'OPD Coordinators of the BU',
+  100000002: 'OPD Coordinators',
+  100000003: 'Contact Center lead',
+  100000004: 'CRM Campaign Manager',
   100000005: 'Management'
 } as const;
 export type Ilc_actiontypesilc_ownerteam = keyof typeof Ilc_actiontypesilc_ownerteam;
@@ -42,13 +42,11 @@ export interface Ilc_actiontypesBase {
   ilc_active?: boolean;
   ilc_defaultduedays: number;
   ilc_direction: Ilc_actiontypesilc_direction;
-  ilc_levels?: Ilc_actiontypesilc_levels;
+  ilc_levels?: Ilc_actiontypesilc_levels[];
   ilc_name: string;
   ilc_ownerteam: Ilc_actiontypesilc_ownerteam;
   importsequencenumber?: number;
   overriddencreatedon?: string;
-  ownerid: string;
-  owneridtype: string;
   statecode: Ilc_actiontypesstatecode;
   statuscode?: Ilc_actiontypesstatuscode;
   timezoneruleversionnumber?: number;
@@ -70,7 +68,9 @@ export interface Ilc_actiontypes extends Ilc_actiontypesBase {
   modifiedon?: string;
   modifiedonbehalfbyname?: string;
   modifiedonbehalfbyyominame: string;
+  ownerid: string;
   owneridname: string;
+  owneridtype: string;
   owneridyominame: string;
   owningbusinessunitname: string;
   statecodename?: string;

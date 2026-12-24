@@ -14,6 +14,7 @@
  *     difference evenly, so the month-to-date total on every snapshot day is exactly the SQL figure.
  *   - If a DataDate was loaded more than once, the copy loaded last wins.
  *   - Contractor and department values are matched exactly through the mapping in Setup (account code, department code).
+ *     The department texts "OPD & ER", "Inpatient" (INP), "ICU" and "CCU" (both ICU) are also known without a mapping row (SOURCE_DEPARTMENTS).
  *     Values that match nothing are listed in the unmapped check and left out. When a load leaves Contractor Name empty,
  *     the account is the Account Name lookup, matched by its name (any letter case) to the account's Dotcare code or name.
  *   - Rows that carry a Business Unit are counted for that unit (and judged by that unit's rule, or an "All" rule).
@@ -21,14 +22,34 @@
  *     that was not loaded on a day keeps its last figures. A patient seen in two units counts once in each, so the
  *     total can count that patient twice. Rows without a unit (older loads) count only in "All hospitals", and only
  *     until the first load that has a unit.
- *   - INP and ICU need patient-nights, which the source does not provide: such rows are reported, never counted as patients.
- *   - Detail rows are summed for charge only. Patients, average and status are exact only for a single detail row.
+ *   - INP and ICU are counted per patient-night: the count of such a row is its Patient Nights column (month to date, like the
+ *     charge). A night row whose Patient Nights is empty or 0 is reported, never counted as patients.
+ *   - Detail rows are summed for charge only. Patients (or nights), average and status are exact for a single detail row,
+ *     and for a whole doctor or specialty when its rows carry the exact count (Doctor / Specialty Unique Patients and
+ *     Patient Nights), which every row of that doctor or specialty repeats: it is taken once per business unit.
  */
 import { DIM, iso, isoToDay } from "../calendar";
 import { GROUP_UNIT } from "../constants";
-import type { Account, BusinessUnit, LimitGroup, Scope, ScopeField, Setup, SnapshotDetailRow, SnapshotSummaryRow } from "../types";
+import type { Account, BusinessUnit, LimitGroup, PatientSnapshotRow, Scope, ScopeField, Setup, SnapshotDetailRow, SnapshotSummaryRow } from "../types";
 import { buildResolver, type Resolver, type UnmappedCode } from "./mapping";
 import { ruleKey, type ReadModel, type RuleIndex, type VT } from "./readModel";
+
+/**
+ * The Department values the SQL source writes, known without a mapping row: "OPD & ER", "Inpatient" (the INP limit group), "ICU"
+ * and "CCU" (counted in the ICU limit, and shown apart by the Department switch of the drill-down).
+ * Ignoring letter case and outer spaces. A mapping row in Department groups for the same text wins over this list; any other value
+ * is not here, so it stays unmapped and its rows are left out until someone maps it.
+ */
+const SOURCE_DEPARTMENTS: Record<string, LimitGroup> = { "opd & er": "OPD_ER", inpatient: "INP", inp: "INP", icu: "ICU", ccu: "ICU" };
+const isCcu = (department: string) => (department || "").trim().toUpperCase() === "CCU";
+
+/** The limit group of a Department value on a snapshot row: its mapping row, else the source's own names above. */
+function departmentOf(r: Resolver, text: string): { limitGroup: LimitGroup } | undefined {
+  const m = r.dept.get(text);
+  if (m) return m;
+  const g = SOURCE_DEPARTMENTS[(text || "").trim().toLowerCase()];
+  return g ? { limitGroup: g } : undefined;
+}
 
 /** The source has no business-unit column, so its figures belong to this pseudo business unit. */
 export const SOURCE_BU: BusinessUnit = { id: "bu-source", name: "All hospitals", active: true };
@@ -101,14 +122,21 @@ export interface SnapshotInfo {
   buIds: string[];
   /** Older copies of a DataDate that were loaded more than once and ignored. */
   duplicates: number;
-  /** Rows for limit groups counted per patient-night: the source has no patient-nights, so they are not used. */
+  /** INP and ICU rows (counted per patient-night) whose Patient Nights is empty or 0: they cannot be counted, so they are not used. */
   unsupported: { department: string; group: LimitGroup; rows: number }[];
+  /** INP and ICU rows that were counted (they have patient-nights). 0 means the month has no night figures at all yet. */
+  nightRows: number;
+  /** The same count for each night group (INP, ICU): a group with none has no figures even when the other one has. */
+  nightRowsBy: Partial<Record<LimitGroup, number>>;
+  /** Every Department text found on the month's summary rows, with the limit group it maps to (null = not mapped) and how many rows carry it. */
+  deptSeen: { department: string; group: LimitGroup | null; rows: number }[];
   /** Two or more source departments counted in the same limit group on the same day (patients may then count twice). */
   merged: string[];
   unmapped: UnmappedCode[];
 }
 
-interface Point { N: number; C: number }
+/** A cumulative snapshot figure: N is the count the limit uses (patients, or patient-nights for INP and ICU), P the unique patients. */
+interface Point { N: number; C: number; P: number }
 
 /** The snapshots of one account, limit group and business unit ("" = rows that have no unit), by day. */
 interface Entry { accountId: string; group: LimitGroup; bu: string; byDay: Map<number, Point>; depts: Map<number, Set<string>> }
@@ -122,13 +150,13 @@ function allUnits(entries: Entry[]): Map<number, Point> {
   const firstUnitDay = Math.min(...entries.filter((e) => e.bu).flatMap((e) => [...e.byDay.keys()]), Infinity);
   const out = new Map<number, Point>();
   days.forEach((d) => {
-    const sum: Point = { N: 0, C: 0 };
+    const sum: Point = { N: 0, C: 0, P: 0 };
     entries.forEach((e) => {
       if (!e.bu && d >= firstUnitDay) return;
       let last = 0;
       e.byDay.forEach((_, k) => { if (k <= d && k > last) last = k; });
       const p = last ? e.byDay.get(last) : undefined;
-      if (p) { sum.N += p.N; sum.C += p.C; }
+      if (p) { sum.N += p.N; sum.C += p.C; sum.P += p.P; }
     });
     out.set(d, sum);
   });
@@ -151,7 +179,7 @@ function noteUnmapped(by: Map<string, UnmappedCode>, codeType: UnmappedCode["cod
  */
 function seriesFromPoints(points: Map<number, Point>): { newN: number[]; charge: number[] } {
   const newN = new Array(DIM + 1).fill(0), charge = new Array(DIM + 1).fill(0);
-  let prevDay = 0, prev: Point = { N: 0, C: 0 };
+  let prevDay = 0, prev: Point = { N: 0, C: 0, P: 0 };
   [...points.keys()].sort((a, b) => a - b).forEach((s) => {
     const p = points.get(s)!, span = s - prevDay;
     for (let d = prevDay + 1; d <= s; d++) {
@@ -172,27 +200,39 @@ export function buildSnapshotModel(summary: SnapshotSummaryRow[], setup: Setup, 
   const { kept, duplicates } = dedupe(month, (s) => `${s.dataDate}|${s.buId || ""}|${accountKey(s)}|${s.department}`);
   const unmapped = new Map<string, UnmappedCode>();
   const unsupported = new Map<string, { department: string; group: LimitGroup; rows: number }>();
+  let nightRows = 0;
+  const nightRowsBy: Partial<Record<LimitGroup, number>> = {};
+  const deptSeen = new Map<string, { department: string; group: LimitGroup | null; rows: number }>();
   const points = new Map<string, Entry>();
   const dates = new Set<string>();
   kept.forEach((s) => {
     const day = isoToDay(s.dataDate);
     dates.add(s.dataDate);
-    const acct = accountOf(s), dm = r.dept.get(s.department);
+    const acct = accountOf(s), dm = departmentOf(r, s.department);
+    const ds0 = deptSeen.get(s.department) || { department: s.department, group: dm ? dm.limitGroup : null, rows: 0 };
+    ds0.rows++;
+    deptSeen.set(s.department, ds0);
     if (!acct) noteUnmapped(unmapped, "Account", accountLabel(s), day, s.charge, `Contractor or Account Name in Charge Per Unique Patient · department ${s.department}`);
     if (!dm) noteUnmapped(unmapped, "Department", s.department, day, s.charge, `Department in Charge Per Unique Patient · contractor ${s.contractor}`);
     if (!acct || !dm) return;
     const group = dm.limitGroup;
-    if (GROUP_UNIT[group] === "night") {
-      const u = unsupported.get(s.department) || { department: s.department, group, rows: 0 };
-      u.rows++;
-      unsupported.set(s.department, u);
+    // INP and ICU are counted per patient-night. A night row without nights cannot be counted: it is reported and left out.
+    const night = GROUP_UNIT[group] === "night", count = night ? s.patientNights || 0 : s.uniquePatients;
+    if (night && count <= 0) {
+      if (s.charge > 0) {
+        const u = unsupported.get(s.department) || { department: s.department, group, rows: 0 };
+        u.rows++;
+        unsupported.set(s.department, u);
+      }
       return;
     }
+    if (night) { nightRows++; nightRowsBy[group] = (nightRowsBy[group] || 0) + 1; }
     const bu = s.buId || "";
     const k = `${acct.id}|${group}|${bu}`;
     const e = points.get(k) || { accountId: acct.id, group, bu, byDay: new Map(), depts: new Map() };
-    const p = e.byDay.get(day) || { N: 0, C: 0 };
-    p.N += s.uniquePatients;
+    const p = e.byDay.get(day) || { N: 0, C: 0, P: 0 };
+    p.N += count;
+    p.P += s.uniquePatients;
     p.C += s.charge;
     e.byDay.set(day, p);
     const ds = e.depts.get(day) || new Set<string>();
@@ -210,6 +250,7 @@ export function buildSnapshotModel(summary: SnapshotSummaryRow[], setup: Setup, 
       newN, dayN: newN.map((n) => Math.max(0, n)), charge, newC: charge.slice(), retC: zero(),
       newNB: newN.slice(), newCB: charge.slice(), retCB: zero(), nights: [],
       snaps: [...byDay.keys()].sort((a, b) => a - b),
+      snapPatients: Object.fromEntries([...byDay.entries()].map(([d, p]) => [d, p.P])),
     });
   };
   // One series for each business unit that has rows, and one for "All hospitals" (the units added together).
@@ -234,7 +275,7 @@ export function buildSnapshotModel(summary: SnapshotSummaryRow[], setup: Setup, 
     },
     info: {
       dates: sortedDates, snapshotDays, maxDay: snapshotDays.length ? snapshotDays[snapshotDays.length - 1] : 0,
-      summaryRows: kept.length, buIds: [...new Set(kept.map((s) => s.buId || "").filter(Boolean))], duplicates, unsupported: [...unsupported.values()], merged: [...new Set(merged)],
+      summaryRows: kept.length, buIds: [...new Set(kept.map((s) => s.buId || "").filter(Boolean))], duplicates, unsupported: [...unsupported.values()], nightRows, nightRowsBy, deptSeen: [...deptSeen.values()].sort((a, b) => b.rows - a.rows), merged: [...new Set(merged)],
       unmapped: [...unmapped.values()],
     },
   };
@@ -246,6 +287,15 @@ export function snapshotDateOn(info: Pick<SnapshotInfo, "dates">, day: number): 
   let best: string | null = null;
   info.dates.forEach((x) => { if (x <= d) best = x; });
   return best;
+}
+
+/** Unique patients of a rule on day `day` (the latest snapshot on or before it). Null when the rule has no snapshot yet. */
+export function snapshotPatientsOn(x: { snapPatients?: Record<number, number> } | undefined, day: number): number | null {
+  const by = x?.snapPatients;
+  if (!by) return null;
+  let best = 0;
+  Object.keys(by).forEach((k) => { const n = Number(k); if (n <= day && n > best) best = n; });
+  return best ? by[best] : null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -264,8 +314,16 @@ export interface DetailLine {
   doc: string;
   svc: string;
   charge: number;
-  /** Distinct patients within this row only. */
+  /** Distinct patients within this row only. 0 for INP and ICU, whose rows have no patient-nights of their own (see nOk). */
   n: number;
+  /** True when `n` is the count the limit uses for this row: OPD & ER patients. False for INP and ICU rows (counted per patient-night). */
+  nOk: boolean;
+  /**
+   * The exact count of the whole doctor / specialty this row belongs to (patients, or patient-nights for INP and ICU), repeated on
+   * each of its rows. Null when the load did not fill it.
+   */
+  docN: number | null;
+  specN: number | null;
   /** Business unit id of the row ("" when the load had none). */
   bu: string;
 }
@@ -314,20 +372,60 @@ export function resolveDetails(rows: SnapshotDetailRow[], setup: Setup): { lines
   const lines: DetailLine[] = [];
   kept.forEach((d) => {
     const day = isoToDay(d.dataDate);
-    const acct = accountOf(d), dm = r.dept.get(d.medicalDepartment);
+    const acct = accountOf(d), dm = departmentOf(r, d.medicalDepartment);
     if (!acct) noteUnmapped(unmapped, "Account", accountLabel(d), day, d.charge, "Contractor or Account Name in Charge Per Unique Patient Details");
     if (!dm) noteUnmapped(unmapped, "Department", d.medicalDepartment, day, d.charge, `Medical department in Charge Per Unique Patient Details · contractor ${d.contractor}`);
-    if (!acct || !dm || GROUP_UNIT[dm.limitGroup] === "night") return;
+    if (!acct || !dm) return;
+    // INP and ICU rows are kept: their charge adds up, and the exact doctor / specialty nights give the counts. A single INP / ICU
+    // row has no nights of its own, so its own count (n) is not used (nOk false).
+    const night = GROUP_UNIT[dm.limitGroup] === "night";
     const doc = d.doctorKey ? doctorValue(d.doctorKey) : "", svc = d.serviceId ? serviceValue(d.serviceId) : "";
     if (doc) names.set(doc, d.doctorName || doc);
     if (svc) names.set(svc, d.serviceName || svc);
-    lines.push({ id: d.id, accountId: acct.id, group: dm.limitGroup, vt: vtOfMedicalDepartment(d.medicalDepartment), medicalDepartment: d.medicalDepartment, spec: d.specialty || "", doc, svc, charge: d.charge, n: d.uniquePatients, bu: d.buId || "" });
+    lines.push({
+      id: d.id, accountId: acct.id, group: dm.limitGroup, vt: night ? (dm.limitGroup === "ICU" ? (isCcu(d.medicalDepartment) ? "U" : "C") : "I") : vtOfMedicalDepartment(d.medicalDepartment), medicalDepartment: d.medicalDepartment, spec: d.specialty || "", doc, svc, charge: d.charge,
+      n: night ? 0 : d.uniquePatients, nOk: !night,
+      docN: (night ? d.doctorNights : d.doctorPatients) ?? null, specN: (night ? d.specialtyNights : d.specialtyPatients) ?? null,
+      bu: d.buId || "",
+    });
   });
   // Charge of each unmapped value is the sum over its rows (the details hold many rows per value).
   unmapped.forEach((u) => {
     u.charge = kept.filter((d) => (u.codeType === "Account" ? accountLabel(d) : d.medicalDepartment) === u.code).reduce((a, d) => a + d.charge, 0);
   });
   return { lines, unmapped: [...unmapped.values()], names: [...names.entries()], duplicates };
+}
+
+/** One patient row of Charge Per Patient resolved to an account and a limit group. */
+export interface PatientLine {
+  id: string;
+  accountId: string;
+  group: LimitGroup;
+  /** Business unit id of the row ("" when the load had none). */
+  bu: string;
+  /** What people see: the patient code, else the patient ID. */
+  code: string;
+  department: string;
+  visits: number;
+  nights: number;
+  charge: number;
+}
+
+/**
+ * Resolve the Charge Per Patient rows of one DataDate through the mapping (account, department). Rows whose account or department
+ * is not mapped are left out (the same values are listed by the daily unmapped check of the summary). A row loaded twice keeps its latest copy.
+ */
+export function resolvePatients(rows: PatientSnapshotRow[], setup: Setup): { lines: PatientLine[]; unmapped: number; duplicates: number } {
+  const r = buildResolver(setup), accountOf = accountResolver(setup, r);
+  const { kept, duplicates } = dedupe(rows, (p) => [p.buId || "", accountKey({ contractor: "", accountName: p.accountName, accountRef: p.accountRef }), p.patientId || p.patientCode, p.department].join("|"));
+  const lines: PatientLine[] = [];
+  let unmapped = 0;
+  kept.forEach((p) => {
+    const acct = accountOf({ contractor: "", accountName: p.accountName, accountRef: p.accountRef }), dm = departmentOf(r, p.department);
+    if (!acct || !dm) { unmapped++; return; }
+    lines.push({ id: p.id, accountId: acct.id, group: dm.limitGroup, bu: p.buId || "", code: p.patientCode || p.patientId, department: p.department, visits: p.visits, nights: p.nights, charge: p.charge });
+  });
+  return { lines, unmapped, duplicates };
 }
 
 export const DETAIL_FIELDS: ScopeField[] = ["spec", "doc", "svc"];
@@ -340,7 +438,7 @@ export function filterDetails(lines: DetailLine[], scope: Scope = {}, vt: VT | n
 
 export interface DetailCutRow {
   v: string;
-  /** Sum of the rows' patients. Exact only when `exact` (one source row); otherwise a patient may count more than once. */
+  /** Patients (nights for INP and ICU). Exact only when `exact` (one source row, or a whole doctor / specialty with its exact count); otherwise the sum of the rows, where a patient may count more than once. */
   n: number;
   rows: number;
   charge: number;
@@ -351,22 +449,41 @@ export interface DetailCutRow {
   byVt: { E: number; R: number };
 }
 
-/** Group detail lines by one field. Charge adds up exactly; patients, average and over/under only for a single source row. */
-export function detailCut(lines: DetailLine[], field: ScopeField, L: number): DetailCutRow[] {
-  const g = new Map<string, { n: number; rows: number; charge: number; byVt: { E: number; R: number } }>();
+/**
+ * Group detail lines by one field. Charge adds up exactly. Patients (or nights), average and over/under are exact when:
+ *   - the row is ONE source row of an OPD & ER limit (its own distinct patients), or
+ *   - the field is a doctor or a specialty and the rows carry the exact count of the whole doctor / specialty, and the group holds
+ *     EVERY row of that doctor / specialty (`universe`: all the rows of the limit before any filter). The count repeats on each
+ *     row of the doctor, so it is taken once per business unit (a patient seen in two units counts once in each, as in the summary).
+ * Otherwise adding the rows would count a patient once per row, so the count stays empty.
+ */
+export function detailCut(lines: DetailLine[], field: ScopeField, L: number, universe: DetailLine[] = lines): DetailCutRow[] {
+  type Acc = { n: number; rows: number; charge: number; byVt: { E: number; R: number }; one: boolean; counted: boolean; byBu: Map<string, number> };
+  const whole = field === "doc" || field === "spec";
+  const countOf = (l: DetailLine) => (field === "doc" ? l.docN : l.specN);
+  const inUniverse = new Map<string, number>();
+  if (whole) universe.forEach((l) => { const v = fieldOf(l, field); inUniverse.set(v, (inUniverse.get(v) || 0) + 1); });
+  const g = new Map<string, Acc>();
   lines.forEach((l) => {
     const v = fieldOf(l, field);
-    const r = g.get(v) || { n: 0, rows: 0, charge: 0, byVt: { E: 0, R: 0 } };
+    const r = g.get(v) || { n: 0, rows: 0, charge: 0, byVt: { E: 0, R: 0 }, one: true, counted: true, byBu: new Map<string, number>() };
     r.n += l.n;
     r.rows++;
     r.charge += l.charge;
     r.byVt[l.vt === "R" ? "R" : "E"] += l.charge;
+    if (!l.nOk) r.one = false;
+    const c = whole && v ? countOf(l) : null;
+    if (c == null) r.counted = false;
+    else r.byBu.set(l.bu, Math.max(r.byBu.get(l.bu) || 0, c));
     g.set(v, r);
   });
   const total = lines.reduce((a, l) => a + l.charge, 0);
   return [...g.entries()].map(([v, r]) => {
-    const exact = r.rows === 1;
-    return { v, n: r.n, rows: r.rows, charge: r.charge, exact, avg: exact && r.n > 0 ? r.charge / r.n : null, contribution: exact ? r.charge - L * r.n : null, share: total ? r.charge / total : null, byVt: r.byVt };
+    const single = r.rows === 1 && r.one;
+    const counted = !single && whole && r.counted && r.rows === (inUniverse.get(v) || 0);
+    const exact = single || counted;
+    const n = counted ? [...r.byBu.values()].reduce((a, b) => a + b, 0) : r.n;
+    return { v, n, rows: r.rows, charge: r.charge, exact, avg: exact && n > 0 ? r.charge / n : null, contribution: exact ? r.charge - L * n : null, share: total ? r.charge / total : null, byVt: r.byVt };
   }).sort((a, b) => b.charge - a.charge || (a.v < b.v ? -1 : 1));
 }
 

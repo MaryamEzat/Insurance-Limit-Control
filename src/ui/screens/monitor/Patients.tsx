@@ -3,25 +3,123 @@
  * A review view: financial flags never block, delay or reduce care. A next-month request needs
  * confirmed clinical flexibility AND patient agreement, and is refused when a January booking already
  * exists (duplicate) or coverage needs review.
+ *
+ * Two sources: patient-level data sets (visits, services, appointments) show the full review below; the SQL snapshots data set
+ * shows the list of Charge Per Patient (one row per patient: charge, visits, patient-nights), because that table has no
+ * specialty, doctor, visit or appointment detail.
  */
-import { useMemo, useState } from "react";
-import { DIM, fmtDay, shortDay } from "../../../domain/calendar";
+import { useEffect, useMemo, useState } from "react";
+import { DIM, fmtDay, isoToDay, shortDay } from "../../../domain/calendar";
 import { GROUP_LABEL, valName } from "../../../domain/constants";
 import { filterLines, type DrillFilter } from "../../../domain/engine/drill";
+import { resolvePatients, SOURCE_BU } from "../../../domain/engine/snapshots";
 import { avg, int, sar } from "../../../domain/format";
+import type { PatientSnapshotRow } from "../../../domain/types";
 import { useData, useViewState } from "../../../state/AppStore";
+import { Pagination, usePagination } from "../../components/Pagination";
 import { Button, Card, Chip, Empty, Kpi, Modal, PageHead, QuickChips, Safety, SearchBox, Select } from "../../components/primitives";
 import { isNum, numberError } from "../../components/validation";
-import { NoRule } from "./common";
+import { NoRule, NoSource } from "./common";
 
 interface Pt { id: string; spec: string; doc: string; visits: number; nights: number; first: number; last: number; charge: number; perNight: number | null }
-const PAGE = 20;
 
 export function Patients() {
   const c = useData();
+  return c.source === "snapshot" ? <SnapshotPatients /> : <PatientLevelPatients />;
+}
+
+/** Charge Per Patient rows already read, by repository and DataDate (one DataDate holds thousands of rows). */
+const patientCache = new WeakMap<object, Map<string, PatientSnapshotRow[]>>();
+
+/** One patient of the selected account and limit group, all departments of the group added together. */
+interface SnapPt { code: string; departments: string; visits: number; nights: number; charge: number; perNight: number | null }
+
+/** Patients on the SQL snapshots: the Charge Per Patient rows of the as-of DataDate. Patient IDs, so Insurance Limit Control roles only. */
+function SnapshotPatients() {
+  const c = useData();
+  const g = c.sel.group, nights = g !== "OPD_ER", ref = c.data.setup.general.patientReference, L = c.rule?.limit || 0;
+  const [q, setQ] = useViewState("snapq1", ""), [view, setView] = useViewState<"all" | "flag">("snapview2", "all");
+  const [sort, setSort] = useViewState<"charge" | "id">("snapsort3", "charge");
+  const date = c.detail.date, repo = c.data.repos.snapshots;
+  const [state, setState] = useState<{ rows: PatientSnapshotRow[]; loading: boolean; error: string | null }>({ rows: [], loading: false, error: null });
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    if (!date) { setState({ rows: [], loading: false, error: null }); return; }
+    const cache = patientCache.get(repo) || new Map<string, PatientSnapshotRow[]>();
+    patientCache.set(repo, cache);
+    const hit = cache.get(date);
+    if (hit) { setState({ rows: hit, loading: false, error: null }); return; }
+    let live = true;
+    setState({ rows: [], loading: true, error: null });
+    repo.loadPatients(date).then(
+      (rows) => { cache.set(date, rows); if (live) setState({ rows, loading: false, error: null }); },
+      // A failed read is never kept: "Try again" reads again.
+      (e) => { if (live) setState({ rows: [], loading: false, error: e instanceof Error ? e.message : String(e) }); },
+    );
+    return () => { live = false; };
+  }, [repo, date, again]);
+  const resolved = useMemo(() => resolvePatients(state.rows, c.data.setup), [state.rows, c.data.setup]);
+  // One business unit chosen: its rows only. "All hospitals": every unit's rows (a patient seen in two units is added up).
+  const one = c.sel.buId !== "All" && c.sel.buId !== SOURCE_BU.id;
+  const pts: SnapPt[] = useMemo(() => {
+    const by = new Map<string, { code: string; depts: Set<string>; visits: number; nights: number; charge: number }>();
+    resolved.lines.forEach((l) => {
+      if (l.accountId !== c.sel.accountId || l.group !== g || (one && l.bu !== c.sel.buId)) return;
+      const p = by.get(l.code) || { code: l.code, depts: new Set<string>(), visits: 0, nights: 0, charge: 0 };
+      p.depts.add(l.department); p.visits += l.visits; p.nights += l.nights; p.charge += l.charge;
+      by.set(l.code, p);
+    });
+    return [...by.values()].map((p) => ({ code: p.code, departments: [...p.depts].sort().join(", "), visits: p.visits, nights: p.nights, charge: p.charge, perNight: p.nights ? p.charge / p.nights : null }));
+  }, [resolved, c.sel.accountId, c.sel.buId, g, one]);
+  const flagged = (p: SnapPt) => (nights ? (p.perNight || 0) > L : p.charge > ref);
+  const shown = pts
+    .filter((p) => (!q || p.code.toLowerCase().includes(q.trim().toLowerCase())) && (view === "all" || flagged(p)))
+    .sort((a, b) => (sort === "charge" ? b.charge - a.charge : a.code < b.code ? -1 : 1));
+  const pg = usePagination(shown, [q, view, sort, g, c.sel.accountId, c.sel.buId, date].join("|")), vis = pg.rows;
+  const head = <PageHead title="Patients" sub={`Patient-level review for ${c.title}. Patient IDs only. ${nights ? "Average per patient-night is compared with the limit for information." : `A patient whose month-to-date charge exceeds the patient reference of SAR ${int(ref)} is flagged for rebooking review.`}`} />;
+  if (c.noSource(g)) return <>{head}<NoSource /></>;
+  if (!c.rule || !c.m) return <>{head}<NoRule /></>;
+  const total = pts.reduce((a, p) => a + p.charge, 0);
+  return (
+    <>
+      {head}
+      <Safety text="Financial flags never block care. Keep medically indicated dates." />
+      <div className="kpis">
+        <Kpi label={nights ? "Patients with nights" : "Unique patients"} value={state.loading ? "Loading" : int(pts.length)} icon="users" sub={`${GROUP_LABEL[g]} · month to date`} />
+        <Kpi label={nights ? "Above the limit per night" : "Above patient reference"} value={int(pts.filter(flagged).length)} icon="alert" tone="warn" sub={nights ? `Average per night above SAR ${int(L)}` : `Month charge above SAR ${int(ref)}`} />
+        <Kpi label="Charge of these patients" value={sar(total)} icon="coins" sub={date ? `DataDate ${shortDay(isoToDay(date))}` : "No snapshot yet"} />
+        <ReferenceKpi />
+      </div>
+      <Card title="Patient list" icon="users" sub={`${int(shown.length)} patients · from Charge Per Patient`}>
+        <div className="toolbar">
+          <Select label="Sort" value={sort} onChange={(v) => setSort(v as "charge" | "id")} options={[["charge", "Highest charge first"], ["id", "Patient code"]]} />
+          <SearchBox value={q} onChange={setQ} placeholder="Patient code" />
+        </div>
+        <div style={{ marginBottom: 10 }}><QuickChips value={view} onChange={setView} items={[["all", "All", pts.length], ["flag", nights ? "Above limit per night" : "Above reference", pts.filter(flagged).length]]} /></div>
+        {state.loading ? <Empty title="Loading the patients…" />
+          : state.error ? <Empty title="The patients could not be loaded" icon="alert">{state.error}<div style={{ marginTop: 10 }}><Button kind="primary" onClick={() => setAgain((n) => n + 1)}>Try again</Button></div></Empty>
+          : !date ? <Empty title="No snapshot yet" icon="calendar">There is no snapshot on or before this day, so there are no patients to list.</Empty>
+          : !vis.length ? <Empty title={pts.length ? "No patients match" : "No patient rows for this limit on this date"} icon="search" /> : (
+            <div className="tw"><table className="dt compact" data-patients="snapshot"><thead><tr><th>Patient</th><th>Department</th><th className="n">Visits</th>{nights && <th className="n">Nights</th>}<th className="n">Charge (SAR)</th><th>Review</th></tr></thead>
+              <tbody>{vis.map((p) => (
+                <tr key={p.code} data-patient={p.code}>
+                  <td className="code">{p.code}</td><td>{p.departments}</td><td className="n">{int(p.visits)}</td>{nights && <td className="n">{int(p.nights)}</td>}<td className="n">{int(p.charge)}</td>
+                  <td>{flagged(p) ? <Chip tone="warn" sm icon="alert">{nights ? `${avg(p.perNight)} / night` : `+${int(p.charge - ref)} above`}</Chip> : <span className="t-muted">Within</span>}</td>
+                </tr>
+              ))}</tbody></table></div>
+          )}
+        <Pagination pager={pg} />
+        <p className="note" style={{ marginTop: 10 }}>Charge Per Patient has one row per patient and department. It has no specialty, doctor, visit or appointment detail, so this list shows charge, visits and patient-nights only. {resolved.unmapped ? `${int(resolved.unmapped)} row${resolved.unmapped === 1 ? "" : "s"} left out: the account or department is not mapped in Settings.` : ""}</p>
+      </Card>
+    </>
+  );
+}
+
+function PatientLevelPatients() {
+  const c = useData();
   const g = c.sel.group, nights = g !== "OPD_ER", ref = c.data.setup.general.patientReference, L = c.rule?.limit || 0;
   const [spec, setSpec] = useViewState("spec1", "all"), [doc, setDoc] = useViewState("doc2", "all"), [q, setQ] = useViewState("q3", ""), [view, setView] = useViewState<"all" | "flag" | "req">("view4", "all");
-  const [sort, setSort] = useViewState<"charge" | "id">("sort5", "charge"), [page, setPage] = useViewState("page6", 0), [open, setOpen] = useViewState<string | null>("patientId", null);
+  const [sort, setSort] = useViewState<"charge" | "id">("sort5", "charge"), [open, setOpen] = useViewState<string | null>("patientId", null);
   const lines = useMemo(() => filterLines(c.x, {}, c.asof), [c.x, c.asof]);
   const [origin, setOrigin] = useViewState<{ key: string; name: string; filter: DrillFilter } | null>("origin", null);
   const matched = useMemo(() => origin && origin.key === c.key
@@ -45,16 +143,15 @@ export function Patients() {
   const shown = pts
     .filter((p) => (spec === "all" || p.spec === spec) && (doc === "all" || p.doc === doc) && (!q || p.id.toLowerCase().includes(q.trim().toLowerCase())) && (view === "all" || (view === "flag" ? flagged(p) : !!reqs[p.id])))
     .sort((a, b) => (sort === "charge" ? b.charge - a.charge : a.id < b.id ? -1 : 1));
-  const pages = Math.max(1, Math.ceil(shown.length / PAGE)), pg = Math.min(page, pages - 1), vis = shown.slice(pg * PAGE, pg * PAGE + PAGE);
+  const pg = usePagination(shown, [spec, doc, q, view, sort, c.key, matched ? "drill" : ""].join("|")), vis = pg.rows;
   const sel = open ? pts.find((p) => p.id === open) : null;
   const head = <PageHead title="Patients" sub={`Patient-level review for ${c.title}. Patient IDs only. ${nights ? "Average per patient-night is compared with the limit for information." : `A patient whose month-to-date charge exceeds the patient reference of SAR ${int(ref)} is flagged for rebooking review.`}`} />;
   if (!c.rule || !c.m) return <>{head}<NoRule /></>;
-  const reset = (f: () => void) => { f(); setPage(0); };
   return (
     <>
       {head}
       {matched && <div className="toolbar"><b>Patients seen under {origin?.name} · full month-to-date charges</b>
-        <Button size="sm" onClick={() => reset(() => setOrigin(null))}>Clear drill-down</Button></div>}
+        <Button size="sm" onClick={() => setOrigin(null)}>Clear drill-down</Button></div>}
       <Safety text="Financial flags never block care. Keep medically indicated dates. A next-month date is only offered for a clinically flexible visit when the patient agrees." />
       <div className="kpis">
         <Kpi label={nights ? "Patients with nights" : "Unique patients"} value={int(pts.length)} icon="users" sub={`${GROUP_LABEL[g]} · month to date`} />
@@ -63,14 +160,14 @@ export function Patients() {
         <ReferenceKpi />
       </div>
       <div className="grid-32">
-        <Card title="Patient list" icon="users" sub={`${int(shown.length)} patients · ${PAGE} per page`}>
+        <Card title="Patient list" icon="users" sub={`${int(shown.length)} patients`}>
           <div className="toolbar">
-            <Select label="Specialty" value={spec} onChange={(v) => reset(() => { setSpec(v); setDoc("all"); })} options={[["all", "All specialties"] as [string, string]].concat(specs.map((s) => [s, s] as [string, string]))} />
-            {c.perms.cuts.includes("doc") && <Select label="Doctor" value={doc} onChange={(v) => reset(() => setDoc(v))} options={[["all", "All doctors"] as [string, string]].concat(docs.map((d) => [d, d] as [string, string]))} />}
+            <Select label="Specialty" value={spec} onChange={(v) => { setSpec(v); setDoc("all"); }} options={[["all", "All specialties"] as [string, string]].concat(specs.map((s) => [s, s] as [string, string]))} />
+            {c.perms.cuts.includes("doc") && <Select label="Doctor" value={doc} onChange={setDoc} options={[["all", "All doctors"] as [string, string]].concat(docs.map((d) => [d, d] as [string, string]))} />}
             <Select label="Sort" value={sort} onChange={(v) => setSort(v as "charge" | "id")} options={[["charge", "Highest charge first"], ["id", "Patient ID"]]} />
-            <SearchBox value={q} onChange={(v) => reset(() => setQ(v))} placeholder="Patient ID, e.g. P-00001" />
+            <SearchBox value={q} onChange={setQ} placeholder="Patient ID, e.g. P-00001" />
           </div>
-          <div style={{ marginBottom: 10 }}><QuickChips value={view} onChange={(v) => reset(() => setView(v))} items={[["all", "All", pts.length], ["flag", nights ? "Above limit per night" : "Above reference", pts.filter(flagged).length], ["req", "January requested", pts.filter((p) => reqs[p.id]).length]]} /></div>
+          <div style={{ marginBottom: 10 }}><QuickChips value={view} onChange={setView} items={[["all", "All", pts.length], ["flag", nights ? "Above limit per night" : "Above reference", pts.filter(flagged).length], ["req", "January requested", pts.filter((p) => reqs[p.id]).length]]} /></div>
           {!vis.length ? <Empty title="No patients match" icon="search" /> : (
             <div className="tw"><table className="dt compact" data-patients><thead><tr><th>Patient ID</th><th>Specialty</th>{c.perms.cuts.includes("doc") && <th>Doctor</th>}<th className="n">{nights ? "Nights" : "Visits"}</th><th>Last day</th><th className="n">Charge (SAR)</th><th>Review</th><th></th></tr></thead>
               <tbody>{vis.map((p) => (
@@ -82,11 +179,7 @@ export function Patients() {
                 </tr>
               ))}</tbody></table></div>
           )}
-          <div className="toolbar" style={{ marginTop: 10, marginBottom: 0 }}>
-            <Button size="sm" icon="chevronLeft" disabled={pg === 0} onClick={() => setPage(pg - 1)}>Previous</Button>
-            <Button size="sm" disabled={pg >= pages - 1} onClick={() => setPage(pg + 1)}>Next records</Button>
-            <span className="note">{shown.length ? `${int(pg * PAGE + 1)}–${int(Math.min(shown.length, pg * PAGE + PAGE))} of ${int(shown.length)}` : "0 records"} · page {pg + 1} of {pages}</span>
-          </div>
+          <Pagination pager={pg} />
         </Card>
         {sel ? <PatientDetail p={sel} flagged={flagged(sel)} onClose={() => c.backLabel === "Patients" ? history.back() : setOpen(null)} /> : <Card title="Patient detail" icon="doc"><Empty title="Select a patient" icon="users">Open a patient to see visits, services and the rebooking review.</Empty></Card>}
       </div>

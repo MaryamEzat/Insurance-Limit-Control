@@ -85,6 +85,11 @@
         "alertsubscriptions": {
           "entitySetName": "ilc_alertsubscriptions",
           "logicalName": "ilc_alertsubscription"
+        },
+        "chargeperpatients": {
+          "entitySetName": "ilc_chargeperpatients",
+          "logicalName": "ilc_chargeperpatient",
+          "isHidden": false
         }
       },
       "environmentVariableName": ""

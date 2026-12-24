@@ -6,9 +6,9 @@
 import type { GetEntityMetadataOptions, EntityMetadata } from '@microsoft/power-apps/data/metadata/dataverse';
 import type { IGetOptions, IGetAllOptions } from '../models/CommonModels';
 import type { IOperationResult } from '@microsoft/power-apps/data';
-import type { SystemusersBase, Systemusers } from '../models/SystemusersModel';
-import type { SystemusersUploadColumnName } from '../models/SystemusersModel';
+import type { SystemusersBase, Systemusers, SystemusersImageColumnName, SystemusersUploadColumnName } from '../models/SystemusersModel';
 import { dataSourcesInfo } from '../../../.power/schemas/appschemas/dataSourcesInfo';
+import { deserializeMultiSelectPicklistFields, serializeMultiSelectPicklistFields } from '@microsoft/power-apps/data';
 import { getClient } from '@microsoft/power-apps/data';
 
 
@@ -16,21 +16,28 @@ export class SystemusersService {
   private static readonly dataSourceName = 'systemusers';
 
   private static readonly client = getClient(dataSourcesInfo);
+  private static readonly multiSelectPicklistFields = ['and_tag'] as const;
 
   public static async create(record: Omit<SystemusersBase, 'address1_addressid'>): Promise<IOperationResult<Systemusers>> {
-    const result = await SystemusersService.client.createRecordAsync<Omit<SystemusersBase, 'address1_addressid'>, Systemusers>(
+    const result = await SystemusersService.client.createRecordAsync<Record<string, unknown>, Systemusers>(
       SystemusersService.dataSourceName,
-      record
+      serializeMultiSelectPicklistFields(record as unknown as Record<string, unknown>, SystemusersService.multiSelectPicklistFields)
     );
+    if (result.data) {
+      deserializeMultiSelectPicklistFields(result.data as unknown as Record<string, unknown>, SystemusersService.multiSelectPicklistFields);
+    }
     return result;
   }
 
   public static async update(id: string, changedFields: Partial<Omit<SystemusersBase, 'address1_addressid'>>): Promise<IOperationResult<Systemusers>> {
-    const result = await SystemusersService.client.updateRecordAsync<Partial<Omit<SystemusersBase, 'address1_addressid'>>, Systemusers>(
+    const result = await SystemusersService.client.updateRecordAsync<Record<string, unknown>, Systemusers>(
       SystemusersService.dataSourceName,
       id,
-      changedFields
+      serializeMultiSelectPicklistFields(changedFields as unknown as Record<string, unknown>, SystemusersService.multiSelectPicklistFields)
     );
+    if (result.data) {
+      deserializeMultiSelectPicklistFields(result.data as unknown as Record<string, unknown>, SystemusersService.multiSelectPicklistFields);
+    }
     return result;
   }
 
@@ -46,6 +53,9 @@ export class SystemusersService {
       id,
       options
     );
+    if (result.data) {
+      deserializeMultiSelectPicklistFields(result.data as unknown as Record<string, unknown>, SystemusersService.multiSelectPicklistFields);
+    }
     return result;
   }
 
@@ -54,6 +64,7 @@ export class SystemusersService {
       SystemusersService.dataSourceName,
       options
     );
+    result.data?.forEach(record => deserializeMultiSelectPicklistFields(record as unknown as Record<string, unknown>, SystemusersService.multiSelectPicklistFields));
     return result;
   }
 
@@ -80,6 +91,25 @@ export class SystemusersService {
       columnName,
       fileDisplayName || file.name,
       data,
+    );
+    return result;
+  }
+
+  public static async downloadImage(id: string, columnName: SystemusersImageColumnName, fullSize: boolean = false): Promise<IOperationResult<Uint8Array>> {
+    const result = await SystemusersService.client.downloadImageFromRecord(
+      SystemusersService.dataSourceName,
+      id,
+      columnName,
+      fullSize,
+    );
+    return result;
+  }
+
+  public static async deleteFileOrImage(id: string, columnName: SystemusersUploadColumnName): Promise<IOperationResult<void>> {
+    const result = await SystemusersService.client.deleteFileOrImageFromRecord(
+      SystemusersService.dataSourceName,
+      id,
+      columnName,
     );
     return result;
   }

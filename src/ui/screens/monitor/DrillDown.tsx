@@ -146,15 +146,18 @@ interface SRow { r: DetailCutRow; k: ScopeField; kid?: ScopeField; depth: number
 const SNAP_PLURAL: Record<string, [string, string]> = { doc: ["doctor", "doctors"], svc: ["service", "services"] };
 
 /**
- * Drill-down on the SQL snapshot details (one DataDate). Charge adds up at every level. Patients, average, status and
- * over / under are exact only for a row that is one source row (one doctor and service in one medical department):
- * above that, adding the rows would count a patient once per row, so those cells stay empty.
+ * Drill-down on the SQL snapshot details (one DataDate). Charge adds up at every level. Patients (patient-nights for INP and
+ * ICU), average, status and over / under are exact for a row that is one source row (one doctor and service in one medical
+ * department), and for a whole doctor or specialty, whose rows carry its exact count. Otherwise adding the rows would count
+ * a patient once per row, so those cells stay empty.
  */
 function SnapshotDrill() {
   const c = useData();
-  const f = c.drill, g = c.sel.group, opd = g === "OPD_ER", cuts = c.perms.cuts;
+  const f = c.drill, g = c.sel.group, opd = g === "OPD_ER", icu = g === "ICU", nights = !opd, cuts = c.perms.cuts;
   const view: ScopeField = cuts.includes(f.view) ? f.view : "spec";
-  const vt = opd && f.vt ? f.vt : null, open = f.open || {};
+  // The Department switch narrows the rows of a limit made of two source departments: OPD / ER, or ICU / CCU.
+  const switchVt: VT[] = opd ? ["E", "R"] : icu ? ["C", "U"] : [];
+  const vt = f.vt && switchVt.includes(f.vt) ? f.vt : null, open = f.open || {};
   const levels = ({ spec: ["spec", "doc", "svc"], doc: ["doc", "svc"], svc: ["svc"], dx: ["svc"] } as Record<ScopeField, ScopeField[]>)[view].filter((k) => cuts.includes(k));
   const L = c.rule ? c.rule.limit : 0, min = c.data.setup.general.levelMin;
   const all = c.detail.lines;
@@ -167,7 +170,7 @@ function SnapshotDrill() {
     const out: SRow[] = [];
     const walk = (ls: DetailLine[], depth: number, scope: Scope, id: string) => {
       const k = levels[depth], kid = levels[depth + 1];
-      let rs = detailCut(ls, k, L);
+      let rs = detailCut(ls, k, L, all);
       if (depth === 0 && q) rs = rs.filter((r) => valName(r.v).toLowerCase().includes(q) || (kid && ls.some((l) => fieldOf(l, k) === r.v && valName(fieldOf(l, kid)).toLowerCase().includes(q))));
       rs.forEach((r) => {
         const me = id + "/" + k + ":" + r.v, mine = kid ? ls.filter((l) => fieldOf(l, k) === r.v) : [], sc = { ...scope, [k]: r.v };
@@ -190,7 +193,8 @@ function SnapshotDrill() {
   // A status exists only for a row that is one SQL row; above that the popup says so instead of showing a figure.
   const alertOn = (x: SRow, nm: string) => c.setSubscriptionDraft({ accountId: c.sel.accountId, buId: c.sel.buId, group: g, scope: x.scope, name: valName(x.r.v), path: nm, now: { status: x.s, avg: x.r.exact ? x.r.avg : null, limit: L, min, exact: x.r.exact } });
   const toggle = (x: SRow) => { const id = x.id, o = { ...open }; if (o[id]) Object.keys(o).forEach((k) => k.indexOf(id) === 0 && delete o[k]); else { c.deepen(x.depth ? valName(x.scope[levels[x.depth - 1]] ?? "") : "Drill-down"); o[id] = 1; } c.setDrill({ open: o }); };
-  const top = rows.filter((r) => r.depth === 0), sumC = top.reduce((a, r) => a + r.r.charge, 0), shown = vt ? tot.byVt[vt === "R" ? "R" : "E"] : tot.charge;
+  const top = rows.filter((r) => r.depth === 0), sumC = top.reduce((a, r) => a + r.r.charge, 0), shown = lines.reduce((a, l) => a + l.charge, 0);
+  const vtName = vt === "R" ? "ER" : vt === "U" ? "CCU" : vt === "C" ? "ICU" : "Outpatient";
   const sameDay = c.detail.date === iso(c.asof);
   const dateText = c.detail.date ? fmtDay(isoToDay(c.detail.date)) : "";
   return (
@@ -208,6 +212,8 @@ function SnapshotDrill() {
           <Field label="Start from" float="fixed"><Segmented label="Start from" value={view} onChange={(v) => c.setDrill({ view: v, open: {} })} options={cuts.map((k) => [k, FIELD[k]] as [ScopeField, string])} /></Field>
           {/* One limit covers OPD and ER together: this only narrows the rows below (the Charge card above shows the split). */}
           {opd && <Field label="Department" float="fixed"><Segmented label="Department" value={(vt || "all") as "all" | "E" | "R"} onChange={(v) => c.setDrill({ vt: v === "all" ? null : v })} options={[["all", "All"], ["E", "Outpatient"], ["R", "ER"]]} /></Field>}
+          {/* The ICU limit covers ICU and CCU together, like OPD and ER: this only narrows the rows below. */}
+          {icu && <Field label="Department" float="fixed"><Segmented label="Department" value={(vt || "all") as "all" | "C" | "U"} onChange={(v) => c.setDrill({ vt: v === "all" ? null : v })} options={[["all", "All"], ["C", "ICU"], ["U", "CCU"]]} /></Field>}
           <SearchBox value={f.q} onChange={(v) => c.setDrill({ q: v })} placeholder={`Search ${levels.map((k) => FIELD[k].toLowerCase()).join(", ")}`} />
           <div className="grow" style={{ display: "flex", gap: 8, alignItems: "center" }}>{Object.keys(open).length > 0 && <Button onClick={() => c.setDrill({ open: {} })}>Close all</Button>}
           </div>
@@ -216,7 +222,7 @@ function SnapshotDrill() {
           : c.detail.error ? <Empty title="The details could not be loaded" icon="alert">{c.detail.error}<div style={{ marginTop: 10 }}><Button kind="primary" onClick={c.detail.retry}>Try again</Button></div></Empty>
           : !rows.length ? <Empty title={q ? "No rows match the search" : "No detail rows for this limit on this date"} /> : (
           <div className="tw sticky-first sticky-head sticky-foot"><table className="dt" data-drill={view} data-source="snapshot"><thead>
-            <tr><th>{levels.map((k) => FIELD[k]).join(" › ")}</th><th>Status</th><th className="n">Patients</th><th className="n">Charge (SAR)</th><th className="n">Share</th><th className="n">Average</th><th className="n">Over / under (SAR)</th>{c.perms.createAction && <th></th>}</tr>
+            <tr><th>{levels.map((k) => FIELD[k]).join(" › ")}</th><th>Status</th><th className="n">{nights ? "Patient-nights" : "Patients"}</th><th className="n">Charge (SAR)</th><th className="n">Share</th><th className="n">Average</th><th className="n">Over / under (SAR)</th>{c.perms.createAction && <th></th>}</tr>
           </thead>
             <tbody>{rows.map((x) => {
               const r = x.r, na = acts.filter((a) => sameScope(a.scope, x.scope)).length, nw = wat.filter((a) => sameScope(a.scope, x.scope)).length, miss = Object.values(x.scope).includes(""), nm = pathText(x.scope, valName) || valName(r.v);
@@ -227,20 +233,20 @@ function SnapshotDrill() {
                     <div><b>{valName(r.v)}</b>{x.kids > 0 && <small>{x.kids} {SNAP_PLURAL[x.kid!]?.[x.kids === 1 ? 0 : 1] || "rows"} · {int(r.rows)} rows</small>}
                       {(na > 0 || nw > 0) && <span className="marks">{na > 0 && <button type="button" className="chip brand sm" onClick={() => c.go("actions")}>{na} {na === 1 ? "action" : "actions"}</button>}{nw > 0 && <button type="button" className="chip brand sm" onClick={() => c.perms.editSetup ? c.go("subscriptions") : (c.setAlertTab("alerts"), c.go("alerts"))}>Subscription on</button>}</span>}
                     </div></div></td>
-                  <td>{r.exact ? <LevelChip s={x.s} nights={false} /> : <span className="note">—</span>}</td>
-                  <td className="n">{r.exact ? int(r.n) : <span className="note" title="Not shown: one patient can be in several of these rows">—</span>}</td>
+                  <td>{r.exact ? <LevelChip s={x.s} nights={nights} /> : <span className="note">—</span>}</td>
+                  <td className="n">{r.exact ? int(r.n) : <span className="note" title={`Not shown: one ${nights ? "patient-night" : "patient"} can be in several of these rows, or the exact count was not loaded for them`}>—</span>}</td>
                   <td className="n"><b>{int(r.charge)}</b></td>
                   <td className="n">{shown ? pct(r.charge / shown) : "—"}</td>
                   <td className="n">{r.exact ? avg(r.avg) : "—"}</td>
                   <td className={"n " + (r.contribution != null && r.contribution > 0 ? "t-red" : "")}>{r.contribution == null ? "—" : <b>{signed(r.contribution)}</b>}</td>
                   {c.perms.createAction && <td><div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
                     <IconAction icon="plus" label={"Create action for " + nm} tip={miss ? "The value is missing in the source" : !canAct(x.scope) ? "No action type allows this level" : "Add an action for this row"} disabled={miss || !canAct(x.scope)} onClick={() => c.setActionDraft({ scope: x.scope, level: true, direction: r.contribution != null && r.contribution > 0 && hot ? "Decrease" : "", figures: rowFigures(r.exact ? r.n : null, r.charge, r.exact ? r.avg : null, r.contribution ?? null) })}>Action</IconAction>
-                    {c.perms.editSetup && <IconAction icon="bell" label={"Subscribe to alerts for " + nm} tip={miss ? "The value is missing in the source" : !r.exact ? "No alert here yet: this row has no exact average (one patient can be in several of its rows). Put the alert on a service under it." : "Put an alert on this row"} disabled={miss || !r.exact} onClick={() => alertOn(x, nm)}>Alert</IconAction>}
+                    {c.perms.editSetup && <IconAction icon="bell" label={"Subscribe to alerts for " + nm} tip={miss ? "The value is missing in the source" : !r.exact ? "No alert here yet: this row has no exact average (one patient can be in several of its rows, or the exact count was not loaded for it). Put the alert on a doctor, a specialty or a service that has one." : "Put an alert on this row"} disabled={miss || !r.exact} onClick={() => alertOn(x, nm)}>Alert</IconAction>}
                   </div></td>}
                 </tr>
               );
             })}</tbody>
-            <tfoot><tr><td>Total{vt ? ` · ${vt === "R" ? "ER" : "Outpatient"}` : ""}</td><td></td><td className="n">{!vt && sameDay ? int(c.m.N) : "—"}</td><td className="n">{int(shown)}</td><td className="n">{shown ? "100%" : "—"}</td><td className="n">{!vt && sameDay ? avg(c.m.avg) : "—"}</td><td className="n">{!vt && sameDay ? signed(c.m.C - L * c.m.N) : "—"}</td>{c.perms.createAction && <td></td>}</tr></tfoot>
+            <tfoot><tr><td>Total{vt ? ` · ${vtName}` : ""}</td><td></td><td className="n">{!vt && sameDay ? int(c.m.N) : "—"}</td><td className="n">{int(shown)}</td><td className="n">{shown ? "100%" : "—"}</td><td className="n">{!vt && sameDay ? avg(c.m.avg) : "—"}</td><td className="n">{!vt && sameDay ? signed(c.m.C - L * c.m.N) : "—"}</td>{c.perms.createAction && <td></td>}</tr></tfoot>
           </table></div>
         )}
         <div className="recon">

@@ -30,8 +30,8 @@ export interface Totals extends Figures {
 
 export function totals(lines: ResolvedLine[], L: number): Totals {
   const s = new Set<string>(), enc = new Set<string>();
-  const vtSet: Record<VT, Set<string>> = { E: new Set(), F: new Set(), R: new Set(), I: new Set(), C: new Set() };
-  const byVt: Record<VT, { n: number; c: number }> = { E: { n: 0, c: 0 }, F: { n: 0, c: 0 }, R: { n: 0, c: 0 }, I: { n: 0, c: 0 }, C: { n: 0, c: 0 } };
+  const vtSet: Record<VT, Set<string>> = { E: new Set(), F: new Set(), R: new Set(), I: new Set(), C: new Set(), U: new Set() };
+  const byVt: Record<VT, { n: number; c: number }> = { E: { n: 0, c: 0 }, F: { n: 0, c: 0 }, R: { n: 0, c: 0 }, I: { n: 0, c: 0 }, C: { n: 0, c: 0 }, U: { n: 0, c: 0 } };
   let c = 0;
   lines.forEach((l) => {
     if (l.status === "active") {
@@ -66,7 +66,7 @@ export function cut(lines: ResolvedLine[], field: ScopeField, L: number): CutRow
   lines.forEach((l) => {
     const v = fieldValue(l, field);
     let r = g.get(v);
-    if (!r) g.set(v, (r = { s: new Set(), e: new Set(), vt: { E: new Set(), F: new Set(), R: new Set(), I: new Set(), C: new Set() }, byVt: { E: { n: 0, c: 0 }, F: { n: 0, c: 0 }, R: { n: 0, c: 0 }, I: { n: 0, c: 0 }, C: { n: 0, c: 0 } }, charge: 0 }));
+    if (!r) g.set(v, (r = { s: new Set(), e: new Set(), vt: { E: new Set(), F: new Set(), R: new Set(), I: new Set(), C: new Set(), U: new Set() }, byVt: { E: { n: 0, c: 0 }, F: { n: 0, c: 0 }, R: { n: 0, c: 0 }, I: { n: 0, c: 0 }, C: { n: 0, c: 0 }, U: { n: 0, c: 0 } }, charge: 0 }));
     if (l.status === "active") { r.s.add(l.u); r.e.add(l.visitId); r.vt[l.vt].add(l.u); }
     r.charge += l.amount;
     r.byVt[l.vt].c += l.amount;

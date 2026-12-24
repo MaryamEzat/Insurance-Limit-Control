@@ -111,6 +111,13 @@
           "x-ms-dataverse-type": "DecimalType",
           "x-ms-schema-name": "ilc_Charge"
         },
+        "ilc_chargepernight": {
+          "type": "string",
+          "title": "Charge Per Night",
+          "x-ms-dataverse-attribute": "ilc_chargepernight",
+          "x-ms-dataverse-type": "IntegerType",
+          "x-ms-schema-name": "ilc_ChargePerNight"
+        },
         "ilc_chargeperuniquepatient1": {
           "type": "string",
           "title": "Charge Per Unique Patient",
@@ -166,6 +173,13 @@
           "x-ms-dataverse-type": "StringType",
           "x-ms-schema-name": "ilc_Department",
           "maxLength": 100
+        },
+        "ilc_patientnights": {
+          "type": "string",
+          "title": "Patient Nights",
+          "x-ms-dataverse-attribute": "ilc_patientnights",
+          "x-ms-dataverse-type": "IntegerType",
+          "x-ms-schema-name": "ilc_PatientNights"
         },
         "ilc_uniquepatient": {
           "type": "string",

@@ -3,10 +3,11 @@
  *
  * Every number comes from the generated models in src/generated/models (never typed here): `bi()` looks a generated
  * label up by name. The label argument is type-checked against the generated model, so when a choice is renamed in
- * Dataverse and the data source is refreshed (pac code add-data-source), the build fails here instead of silently
+ * Dataverse and the data source is refreshed (pa app refresh data-source), the build fails here instead of silently
  * writing a wrong number.
  *
- * Generated labels have no spaces ("Overlimit", "Inprogress"); the words people see come from src/domain/constants.ts.
+ * Generated labels are the Dataverse labels as they are ("Over limit", "In progress"); the words people see come from
+ * src/domain/constants.ts. (Before the 24 Dec refresh the labels had no spaces: "Overlimit", "Inprogress".)
  */
 import { Cr301_accountsstatecode } from "../../generated/models/Cr301_accountsModel";
 import { Ilc_actionsilc_direction, Ilc_actionsilc_ownerteam, Ilc_actionsilc_status } from "../../generated/models/Ilc_actionsModel";
@@ -63,7 +64,7 @@ export function codesOf(v: unknown): number[] {
 }
 
 /* ---------------- Limit group (Limit rule, Alert subscription, Department group) ---------------- */
-const GROUPS = { OPD_ER: "OPD_ER", INP: "INP", ICU: "ICU" } as const;
+const GROUPS = { OPD_ER: "OPD & ER", INP: "INP", ICU: "ICU" } as const;
 export const RULE_GROUP = bi<typeof Ilc_limitrulesilc_limitgroup, LimitGroup>(Ilc_limitrulesilc_limitgroup, GROUPS);
 export const SUBSCRIPTION_GROUP = bi<typeof Ilc_alertsubscriptionsilc_limitgroup, LimitGroup>(Ilc_alertsubscriptionsilc_limitgroup, GROUPS);
 export const DEPARTMENT_GROUP = bi<typeof Ilc_departmentgroupsilc_limitgroup, LimitGroup>(Ilc_departmentgroupsilc_limitgroup, GROUPS);
@@ -85,21 +86,21 @@ export const ACCOUNT_ACTIVE = codeOf(Cr301_accountsstatecode, "Active");
 export const ALERT_ACTIVE = codeOf(Ilc_alertsstatecode, "Active");
 
 /* ---------------- Alert type (Alert "Event" and Alert subscription "Send when") ---------------- */
-const EVENTS = { warning: "Warning", overLimit: "Overlimit", expectedWarning: "Expectedwarning", expectedOverLimit: "Expectedoverlimit" } as const;
+const EVENTS = { warning: "Warning", overLimit: "Over limit", expectedWarning: "Expected warning", expectedOverLimit: "Expected over limit" } as const;
 export const ALERT_EVENT = bi<typeof Ilc_alertsilc_severity, AlertType>(Ilc_alertsilc_severity, EVENTS);
 export const SEND_WHEN = bi<typeof Ilc_alertsubscriptionsilc_sendwhen, AlertType>(Ilc_alertsubscriptionsilc_sendwhen, EVENTS);
 
 /* ---------------- Alert subscription type ---------------- */
-export const SUBSCRIPTION_TYPE = bi<typeof Ilc_alertsubscriptionsilc_type, "alert" | "summary">(Ilc_alertsubscriptionsilc_type, { alert: "Alert", summary: "Dailysummary" });
+export const SUBSCRIPTION_TYPE = bi<typeof Ilc_alertsubscriptionsilc_type, "alert" | "summary">(Ilc_alertsubscriptionsilc_type, { alert: "Alert", summary: "Daily summary" });
 
 /* ---------------- Daily result statuses and busy day ---------------- */
-const STATUSES = { nodata: "Notenoughdata", green: "Withinlimit", amber: "Warning", red: "Overlimit" } as const;
+const STATUSES = { nodata: "Not enough data", green: "Within limit", amber: "Warning", red: "Over limit" } as const;
 export const STATUS_TODAY = bi<typeof Ilc_dailystatusesilc_statustodayst, LimitStatus>(Ilc_dailystatusesilc_statustodayst, STATUSES);
 export const STATUS_EXPECTED = bi<typeof Ilc_dailystatusesilc_statusexpected, LimitStatus>(Ilc_dailystatusesilc_statusexpected, STATUSES);
 export const BUSY_DAY = bi<typeof Ilc_dailystatusesilc_isrushday, "yes" | "no">(Ilc_dailystatusesilc_isrushday, { yes: "Yes", no: "No" });
 
 /* ---------------- Action ---------------- */
-export const ACTION_STATUS = bi<typeof Ilc_actionsilc_status, ActionStatus>(Ilc_actionsilc_status, { Open: "Open", Acknowledged: "Acknowledged", "In progress": "Inprogress", Done: "Done", "Not feasible": "Notfeasible" });
+export const ACTION_STATUS = bi<typeof Ilc_actionsilc_status, ActionStatus>(Ilc_actionsilc_status, { Open: "Open", Acknowledged: "Acknowledged", "In progress": "In progress", Done: "Done", "Not feasible": "Not feasible" });
 /** "Either" is the app's empty direction (no direction chosen); Action type "Both" is Dataverse "Either". */
 export type Direction = "Increase" | "Decrease" | "Either";
 export const ACTION_DIRECTION = bi<typeof Ilc_actionsilc_direction, Direction>(Ilc_actionsilc_direction, { Increase: "Increase", Decrease: "Decrease", Either: "Either" });
@@ -110,13 +111,13 @@ export const ACTION_TYPE_DIRECTION = bi<typeof Ilc_actiontypesilc_direction, Dir
  * "OPD Coordinators" team: it is written as "OPD Coordinators of the BU" (the audience of the BU's coordinators) and a
  * Dataverse "OPD Coordinators" row is read as the same team.
  */
-const TEAMS = { Insurance: "Insuranceteam", "OPD Coordinators": "OPDCoordinatorsoftheBU", "Contact Center": "ContactCenterlead", "CRM Campaigns": "CRMCampaignManager", Management: "Management" } as const;
-export const ACTION_OWNER = bi<typeof Ilc_actionsilc_ownerteam, string>(Ilc_actionsilc_ownerteam, TEAMS, { OPDCoordinators: "OPD Coordinators" });
-export const ACTION_TYPE_OWNER = bi<typeof Ilc_actiontypesilc_ownerteam, string>(Ilc_actiontypesilc_ownerteam, TEAMS, { OPDCoordinators: "OPD Coordinators" });
+const TEAMS = { Insurance: "Insurance team", "OPD Coordinators": "OPD Coordinators of the BU", "Contact Center": "Contact Center lead", "CRM Campaigns": "CRM Campaign Manager", Management: "Management" } as const;
+export const ACTION_OWNER = bi<typeof Ilc_actionsilc_ownerteam, string>(Ilc_actionsilc_ownerteam, TEAMS, { "OPD Coordinators": "OPD Coordinators" });
+export const ACTION_TYPE_OWNER = bi<typeof Ilc_actiontypesilc_ownerteam, string>(Ilc_actiontypesilc_ownerteam, TEAMS, { "OPD Coordinators": "OPD Coordinators" });
 
 /** Action type levels: the app's scope fields. Dataverse also has "Account" (always applies, so not stored). */
 export const ACTION_LEVEL = bi<typeof Ilc_actiontypesilc_levels, ScopeField>(Ilc_actiontypesilc_levels, { spec: "Specialty", doc: "Doctor", dx: "Diagnosis", svc: "Service" });
 
 /* ---------------- System settings ---------------- */
 export type SettingType = "number" | "percent" | "text";
-export const SETTING_TYPE = bi<typeof Ilc_generalsettingsilc_valuetype, SettingType>(Ilc_generalsettingsilc_valuetype, { number: "Wholenumber", percent: "Percent", text: "Text" });
+export const SETTING_TYPE = bi<typeof Ilc_generalsettingsilc_valuetype, SettingType>(Ilc_generalsettingsilc_valuetype, { number: "Whole number", percent: "Percent", text: "Text" });

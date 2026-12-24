@@ -7,15 +7,15 @@ export const Teamscr603_applicationtag = {
   999740001: 'checklist',
   999740002: 'Onboarding',
   999740003: 'Project',
-  999740004: 'Customerfeedback',
-  999740005: 'ClinicalGovernance',
-  999740006: 'AHJ_OperationalSD',
-  999740007: 'AHJ_PatientDischarge',
-  637610001: 'Supplychain'
+  999740004: 'Customer feedback',
+  999740005: 'Clinical Governance',
+  999740006: 'AHJ-OperationalSD',
+  999740007: 'AHJ-Patient Discharge',
+  637610001: 'Supply chain'
 } as const;
 export type Teamscr603_applicationtag = keyof typeof Teamscr603_applicationtag;
 export const Teamsmembershiptype = {
-  0: 'Membersandguests',
+  0: 'Members and guests',
   1: 'Members',
   2: 'Owners',
   3: 'Guests'
@@ -24,8 +24,8 @@ export type Teamsmembershiptype = keyof typeof Teamsmembershiptype;
 export const Teamsteamtype = {
   0: 'Owner',
   1: 'Access',
-  2: 'SecurityGroup',
-  3: 'OfficeGroup'
+  2: 'Security Group',
+  3: 'Office Group'
 } as const;
 export type Teamsteamtype = keyof typeof Teamsteamtype;
 
@@ -34,7 +34,7 @@ export interface TeamsBase {
   and_patientdischargedelay?: number;
   azureactivedirectoryobjectid?: string;
   "BusinessUnitId@odata.bind": string;
-  cr603_applicationtag?: Teamscr603_applicationtag;
+  cr603_applicationtag?: Teamscr603_applicationtag[];
   "DelegatedAuthorizationId@odata.bind"?: string;
   description?: string;
   emailaddress?: string;
@@ -45,7 +45,6 @@ export interface TeamsBase {
   processid?: string;
   "QueueId@odata.bind"?: string;
   "RegardingObjectId@odata.bind"?: string;
-  regardingobjecttypecode?: string;
   "serd_Manager@odata.bind"?: string;
   stageid?: string;
   teamid: string;
@@ -81,6 +80,7 @@ export interface Teams extends TeamsBase {
   organizationid: string;
   organizationidname: string;
   queueidname?: string;
+  regardingobjecttypecode?: string;
   sastoken?: string;
   serd_managername?: string;
   serd_manageryominame?: string;

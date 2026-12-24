@@ -7,7 +7,7 @@
  */
 import type {
   Account, Acknowledgement, Action, ActionFigures, ActivityEntry, AlertType, BusinessUnit, DailyResult, NextMonthRequest, DotcareFeed, DuplicateCodeAttempt, MonthCloseSnapshot,
-  Notification, Operations, Person, PlanState, Prospect, RescheduleItem, RoleKey, Setup, SnapshotDetailRow, SnapshotSummaryRow,
+  Notification, Operations, PatientSnapshotRow, Person, PlanState, Prospect, RescheduleItem, RoleKey, Setup, SnapshotDetailRow, SnapshotSummaryRow,
 } from "../domain/types";
 
 /** Existing Dataverse tables: Business Unit (`businessunit`) and Departments. Read only for this app. */
@@ -76,12 +76,14 @@ export interface DotcareFeedRepository {
  * Charge Per Unique Patient snapshots, loaded daily from SQL by a Dataflow. Read only.
  *   loadSummary  every summary row with a DataDate between `from` and `to` (yyyy-mm-dd, inclusive)
  *   loadDetails  the detail rows of one DataDate (about 3,000 rows a day, so they are read one date at a time)
+ *   loadPatients the Charge Per Patient rows of one DataDate (one row per patient; patient IDs, so only the Patients screen reads them)
  */
 export interface ChargeSnapshotRepository {
   /** "dataverse" for the real tables, "test" for the stand-in built from the demo data. */
   readonly kind: "dataverse" | "test";
   loadSummary(from: string, to: string): Promise<SnapshotSummaryRow[]>;
   loadDetails(dataDate: string): Promise<SnapshotDetailRow[]>;
+  loadPatients(dataDate: string): Promise<PatientSnapshotRow[]>;
 }
 
 /** One alert the calculation says exists on a day, to be stored by "Refresh now" if it is not there yet. */

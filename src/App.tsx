@@ -79,9 +79,14 @@ function Root() {
   if (c.loading || !c.data || !c.base) return <div className="loading"><div><div className="spinner" /><p>Loading Insurance Limit Control…</p></div></div>;
   const screen = c.perms.screens.includes(c.screen) ? c.screen : c.perms.screens[0];
   const V = screen ? SCREEN[screen] : NoScreens;
+  // These screens show figures from the service lines; showing the summary figures meanwhile would be misleading.
+  const needsLines = ["status", "drivers", "drill", "patients", "overview", "actions"].includes(screen || "");
+  const waits = c.linesLoading && needsLines;
+  // With no lines there is nothing to show: say so instead of showing zeros.
+  const failed = !!c.linesError && needsLines;
   return (
     <>
-      <Shell><ErrorBoundary key={c.entry}><V key={`${c.scenario.id}-${screen}`} /></ErrorBoundary></Shell>
+      <Shell><ErrorBoundary key={c.entry}>{failed ? <div className="card" role="alert"><h2>The service lines could not be loaded</h2><p className="note" style={{ marginTop: 8 }}>{c.linesError} Reload the page to try again.</p></div> : waits ? <div className="loading"><div><div className="spinner" /><p>Loading the service lines…</p></div></div> : <V key={`${c.scenario.id}-${screen}`} />}</ErrorBoundary></Shell>
       {c.actionDraft && <ActionForm pre={c.actionDraft} onClose={() => c.setActionDraft(null)} />}
       <ActionTray />
       {c.subscriptionDraft && <RowAlertForm draft={c.subscriptionDraft} onClose={() => c.setSubscriptionDraft(null)} />}

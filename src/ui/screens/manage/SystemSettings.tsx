@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { isoToDay, shortDay } from "../../../domain/calendar";
 import { FIELD, GROUP_LABEL, GROUP_UNIT, LIMIT_GROUPS } from "../../../domain/constants";
 import { codeRegistry, validateDotcareCode, type UnmappedCode } from "../../../domain/engine/mapping";
+import { exclude } from "../../../domain/engine/serviceLines";
 import { int } from "../../../domain/format";
 import type { LimitGroup } from "../../../domain/types";
 import { useData, useViewState, type SetupOp } from "../../../state/AppStore";
@@ -37,7 +38,7 @@ function SettingsHome() {
     [SETTING_LABEL.levelMin, g.levelMin, () => setForm(<SettingForm k="levelMin" onClose={close} />)],
     [SETTING_LABEL.defaultGroup, <>{GROUP_LABEL[g.defaultGroup]} · month to date{c.live && <span className="sub">Not stored in Dataverse: kept for this session only</span>}</>, () => setForm(<SettingForm k="defaultGroup" onClose={close} />)],
     ["Default thresholds for new rules", `Warning from ${s.defaults.amber}% · Over limit from ${s.defaults.red}% · ${s.defaults.min} patients or nights · Busy day above ${s.defaults.rush}%`, () => setForm(<ThresholdForm onClose={close} />)],
-    ["Data refresh", c.source === "snapshot" ? (c.snapKind === "dataverse" ? "Daily at 12:00 (Egypt time) by the Dataflow from SQL. Each load is the month to date of the day before." : "Test copy of the SQL snapshots, built from the demo data") : "Daily at 23:00 from Dotcare", null],
+    ["Data refresh", c.serviceLines ? "Service lines from Dataverse, read each time the app opens" : c.source === "snapshot" ? (c.snapKind === "dataverse" ? "Daily at 12:00 (Egypt time) by the Dataflow from SQL. Each load is the month to date of the day before." : "Test copy of the SQL snapshots, built from the demo data") : "Daily at 23:00 from Dotcare", null],
     ["Charge basis (C1)", <>Services done as billed · {g.chargeBasisConfirmed ? <Chip tone="ok" sm>Confirmed</Chip> : <Chip tone="warn" sm>Not yet confirmed</Chip>}</>, () => setForm(<C1Form onClose={close} />)],
   ];
   if (c.laterPhases) rows.push(["Later-phase settings (test)", `Patient reference SAR ${g.patientReference} · planning conversion ${g.planning.conversionPct}%`, () => setForm(<PlanningForm onClose={close} />)]);
@@ -179,7 +180,7 @@ function Section({ sec }: { sec: SectionDef }) {
         {tab === "types" && table(types.length > 0,
           <table className="dt"><thead><tr><th>Name</th><th>Owner team</th><th>Scope fields</th><th>Direction</th><th className="n">Due days</th><th>Active</th><th></th></tr></thead>
             <tbody>{types.map((t) => <tr key={t.id}><td><b>{t.name}</b></td><td>{t.owner}</td><td>{t.scope.map((k) => FIELD[k]).join(", ") || "—"}</td><td>{t.direction}</td><td className="n">{t.dueDays}</td><td>{active(t.active)}</td><E on={() => setForm(<TypeForm rec={t} onClose={close} />)} /></tr>)}</tbody></table>)}
-        {tab === "feed" && c.source === "snapshot" && <SnapshotFeed />}
+        {tab === "feed" && c.source === "snapshot" && (c.linesLoading ? <Empty title="Loading the service lines…" /> : c.serviceLines ? <LinesFeed /> : <SnapshotFeed />)}
         {tab === "feed" && c.source !== "snapshot" && <div>
           <div className="kpis"><Kpi label="Last refresh" value={`${shortDay(c.asof)}, 23:00`} icon="refresh" sub="Simulated Dotcare feed" /><Kpi label="Backfill" value={bf ? "Loaded" : "Not used"} icon="database" sub={bf ? `${shortDay(bf[0])} to ${shortDay(bf[1])}` : "Teaching data set"} /><Kpi label="Charge lines in feed" value={int(q.total)} icon="doc" sub="All days in this data set" /><Kpi label="Left out: unmapped codes" value={int(q.unmappedLines)} icon="link" tone={q.unmappedLines ? "warn" : "ok"} sub={`SAR ${int(q.unmappedCharge)} not counted until mapped`} /></div>
           <h3 style={{ margin: "16px 0 8px", fontSize: 15 }}>Data-quality counters</h3>
@@ -197,6 +198,36 @@ function Section({ sec }: { sec: SectionDef }) {
       )}
       {form}
     </>
+  );
+}
+
+/** Data feed section of the live app: the service lines of the month, as read when the app opened. */
+function LinesFeed() {
+  const c = useData(), L = c.serviceLines!;
+  const lines = L.set.opd.concat(L.set.inp);
+  const days = new Set(lines.map((l) => isoToDay(l.at.slice(0, 10))));
+  const last = days.size ? Math.max(...days) : 0;
+  const missing = Array.from({ length: last }, (_, k) => k + 1).filter((d) => !days.has(d));
+  const codesOf = (g: "OPD_ER" | "INP_ICU") => new Set(L.codes.filter((q) => !q.deactivated && q.accountId === c.sel.accountId && q.group === g).map((q) => q.code.toLowerCase()));
+  const excluded = exclude(L.set.opd, codesOf("OPD_ER")).concat(exclude(L.set.inp, codesOf("INP_ICU"))).filter((l) => l.excluded).length;
+  return (
+    <div data-lines-feed>
+      <div className="kpis">
+        <Kpi label="Latest service day" value={last ? shortDay(last) : "None"} icon="refresh" sub="Service date in Dataverse" />
+        <Kpi label="Days with lines" value={int(days.size)} icon="calendar" sub={missing.length ? `No lines on ${missing.map(shortDay).join(", ")}` : "Every day so far"} tone={missing.length ? "warn" : "ok"} />
+        <Kpi label="Service lines of the month" value={int(lines.length)} icon="database" sub={`OPD + ER ${int(L.set.opd.length)} · Inpatient ${int(L.set.inp.length)}`} />
+        <Kpi label="Excluded lines" value={int(excluded)} icon="doc" sub="Of the selected account" />
+      </div>
+      <h3 style={{ margin: "16px 0 8px", fontSize: 15 }}>How the service lines are read</h3>
+      <div className="tw"><table className="dt compact" data-quality><thead><tr><th>Check</th><th className="n">Lines</th><th>How it is treated</th></tr></thead>
+        <tbody>{([
+          ["No patient code", lines.filter((l) => !l.patient).length, "The charge is counted; the lines cannot be told apart by patient."],
+          ["No specialty", lines.filter((l) => !l.spec).length, "Counted, and shown as Unknown in the Drill-down."],
+          ["No doctor", lines.filter((l) => !l.doc).length, "Counted, and shown as Unknown in the Drill-down."],
+          ["On the exclusion list", excluded, "Not charged and not listed. The patient and the night are still counted."],
+        ] as [string, number, string][]).map((r) => <tr key={r[0]}><td>{r[0]}</td><td className="n"><b>{int(r[1])}</b></td><td>{r[2]}</td></tr>)}</tbody></table></div>
+      <p className="note" style={{ marginTop: 8 }}>All accounts and business units are counted here. The lines are read when the app opens: reload to read new ones.</p>
+    </div>
   );
 }
 

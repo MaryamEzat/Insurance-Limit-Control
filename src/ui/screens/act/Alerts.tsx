@@ -5,20 +5,24 @@ import { pathText } from "../../../domain/engine/drill";
 import { subscriptionsFor } from "../../../domain/engine/alerts";
 import { avg, int, pct } from "../../../domain/format";
 import type { AlertTab } from "../../../domain/permissions";
-import type { Action, Alert, AlertType } from "../../../domain/types";
+import type { Action, Alert, AlertType, RuleAlert } from "../../../domain/types";
 import { useData, useViewState } from "../../../state/AppStore";
 import { Icon } from "../../icons";
 import { AlertTypeChip, Button, Card, Chip, Empty, HintIcon, Tip, PageHead, QuickChips, SearchBox, Select } from "../../components/primitives";
 import { Pagination, usePagination } from "../../components/Pagination";
 import { Subscriptions } from "../manage/Subscriptions";
+import { ScenarioRules } from "../manage/ScenarioRules";
 import { ActionUpdate } from "./ActionForms";
 import { RescheduleList } from "./Reschedule";
 
 /** Tabs of the Alerts screen. Subscriptions is a screen of its own (#/subscriptions) shown as a tab here; Actions has its own screen. */
-const TAB_NAME: Record<AlertTab, string> = { alerts: "Alerts", actions: "Actions", resched: "Reschedule list (Phase 3)", tasks: "Contact Center tasks (Phase 3)" };
+const TAB_NAME: Record<AlertTab, string> = { alerts: "Alerts", actions: "Actions", resched: "Reschedule list (Phase 3)", tasks: "Contact Center tasks (Phase 3)", rules: "Scenario rules" };
 
 
 /** "This selection" or "All rules": shared by the Alerts and Actions screens. */
+const RULE_LABEL: Record<RuleAlert["direction"], string> = { above: "Above target", below: "Below target" };
+type Chosen = AlertType | RuleAlert["direction"] | "all" | "open";
+
 /** The filter chips read from the whole to the part: All, Open, then the alert types, the most serious first. */
 const CHIP_ORDER: AlertType[] = ["overLimit", "warning", "expectedOverLimit", "expectedWarning"];
 
@@ -42,13 +46,17 @@ function useScopeToggle(key: string) {
 export function Alerts() {
   const c = useData();
   const subsTab = c.screen === "subscriptions";
-  const tab: AlertTab = c.perms.tabs.includes(c.alertTab) ? c.alertTab : c.perms.tabs[0];
+  // Scenario rules live in Dataverse only, and are seen by everyone who sees the alerts.
+  const hasRules = c.live && c.perms.tabs.includes("alerts");
+  const tab: AlertTab = c.perms.tabs.includes(c.alertTab) || (c.alertTab === "rules" && hasRules) ? c.alertTab : c.perms.tabs[0];
+  const openRuleAlerts = (c.data.ops.ruleAlerts || []).filter((a) => a.day <= c.asof && !c.data.ops.acks[a.id]).length;
   const { all, mine, toggle } = useScopeToggle("all1");
   const [alertId] = useViewState<string | null>("alertId", null);
   const detail = !subsTab && alertId ? c.alerts.find((a) => a.id === alertId) : undefined;
   if (detail) return <AlertDetail a={detail} />;
-  const tabs: { id: AlertTab | "subscriptions"; label: string; n?: number }[] = c.perms.tabs.map((t) => ({ id: t, label: t === "alerts" ? "Alerts" : TAB_NAME[t], n: t === "alerts" ? c.openAlerts : t === "tasks" ? c.tasks.filter((x) => x.status === "Open").length : undefined }));
+  const tabs: { id: AlertTab | "subscriptions"; label: string; n?: number }[] = c.perms.tabs.map((t) => ({ id: t, label: t === "alerts" ? "Alerts" : TAB_NAME[t], n: t === "alerts" ? c.openAlerts + openRuleAlerts : t === "tasks" ? c.tasks.filter((x) => x.status === "Open").length : undefined }));
   if (c.perms.editSetup) tabs.push({ id: "subscriptions", label: "Subscriptions", n: c.data.setup.subscriptions.filter((s) => s.active).length });
+  if (hasRules) tabs.push({ id: "rules", label: TAB_NAME.rules });
   const current = subsTab ? "subscriptions" : tab;
   const open = (id: AlertTab | "subscriptions") => {
     if (id === "subscriptions") return void c.go("subscriptions", true);
@@ -63,6 +71,7 @@ export function Alerts() {
         {tabs.length > 1 && <div className="tabs" role="tablist">{tabs.map((t) => <button key={t.id} type="button" role="tab" aria-selected={t.id === current} onClick={() => open(t.id)}>{t.label}{t.n != null && <span className="cnt">{t.n}</span>}</button>)}</div>}
         {subsTab && <Subscriptions embedded />}
         {!subsTab && tab === "alerts" && <AlertsTab all={all} toggle={toggle} mine={mine} list={c.alertsInScope} />}
+        {!subsTab && tab === "rules" && <ScenarioRules />}
         {!subsTab && tab === "resched" && <RescheduleList />}
         {!subsTab && tab === "tasks" && <TasksTab />}
       </Card>
@@ -90,16 +99,23 @@ export function Actions() {
 
 function AlertsTab({ all, toggle, mine, list }: { all: boolean; toggle: React.ReactNode; mine: (o: Alert) => boolean; list: Alert[] }) {
   const c = useData();
-  const [type, setType] = useViewState<AlertType | "all" | "open">("type2", "open");
+  const [type, setType] = useViewState<Chosen>("type2", "open");
   const [q, setQ] = useViewState("q3", "");
   const scoped = list.filter((a) => all || mine(a));
   const where = (a: Alert) => `${c.names.account(a.accountId)} · ${c.names.bu(a.buId)} · ${GROUP_LABEL[a.group]}`;
   const shown = scoped.filter((a) => (type === "all" ? true : type === "open" ? c.isOpen(a) : a.type === type) && (!q || (a.id + " " + where(a) + " " + a.trigger).toLowerCase().includes(q.toLowerCase())));
-  const pg = usePagination(shown, type + "|" + q);
+  // Alerts of scenario rules (OPD & ER, every account and unit).
+  const ruleScoped = (c.data.ops.ruleAlerts || []).filter((a) => a.day <= c.asof && (all || c.sel.group === "OPD_ER"));
+  const isRuleOpen = (a: RuleAlert) => !c.data.ops.acks[a.id];
+  const ruleShown = ruleScoped.filter((a) => (type === "all" ? true : type === "open" ? isRuleOpen(a) : a.direction === type) && (!q || (a.id + " " + a.ruleName + " " + a.trigger).toLowerCase().includes(q.toLowerCase())));
+  // Newest first; limit alerts keep their own order within a day.
+  const rows: ({ limit: Alert; rule?: undefined; day: number } | { rule: RuleAlert; limit?: undefined; day: number })[] =
+    [...shown.map((a) => ({ limit: a, day: a.day })), ...ruleShown.map((a) => ({ rule: a, day: a.day }))].sort((a, b) => b.day - a.day);
+  const pg = usePagination(rows, type + "|" + q);
   return (
     <div>
       <div className="toolbar">
-        <QuickChips value={type} onChange={setType} items={[["all", "All", scoped.length] as [AlertType | "all" | "open", string, number], ["open", "Open", scoped.filter(c.isOpen).length], ...CHIP_ORDER.filter((t) => !isExpected(t) || scoped.some((a) => a.type === t)).map((t) => [t, ALERT_LABEL[t], scoped.filter((a) => a.type === t).length] as [AlertType, string, number])]} />
+        <QuickChips value={type} onChange={setType} items={[["all", "All", scoped.length + ruleScoped.length] as [Chosen, string, number], ["open", "Open", scoped.filter(c.isOpen).length + ruleScoped.filter(isRuleOpen).length], ...CHIP_ORDER.filter((t) => !isExpected(t) || scoped.some((a) => a.type === t)).map((t) => [t, ALERT_LABEL[t], scoped.filter((a) => a.type === t).length] as [AlertType, string, number]), ...(["above", "below"] as const).filter((d) => ruleScoped.some((a) => a.direction === d)).map((d) => [d, RULE_LABEL[d], ruleScoped.filter((a) => a.direction === d).length] as [Chosen, string, number])]} />
         <div className="grow" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
           <SearchBox value={q} onChange={setQ} placeholder="Search alert, rule or trigger" />{toggle}
           <HintIcon text="Alerts stay open until someone acknowledges them." />
@@ -112,11 +128,24 @@ function AlertsTab({ all, toggle, mine, list }: { all: boolean; toggle: React.Re
           )}
         </div>
       </div>
-      {!shown.length ? <Empty title={type === "open" ? "No open alerts" : "No alerts match"} icon="bell">{type === "open" ? "Every alert in this view has been acknowledged." : `No alerts for this filter up to ${fmtDay(c.asof)}.`}</Empty> : (
+      {!rows.length ? <Empty title={type === "open" ? "No open alerts" : "No alerts match"} icon="bell">{type === "open" ? "Every alert in this view has been acknowledged." : `No alerts for this filter up to ${fmtDay(c.asof)}.`}</Empty> : (
         <>
           <div className="tw"><table className="dt" data-alerts><thead><tr><th>Alert</th><th>Date</th><th>Type</th><th>Where</th><th>Trigger</th><th>Acknowledge</th><th></th></tr></thead>
-            <tbody>{pg.rows.map((a) => {
-              const k = c.data.ops.acks[a.id];
+            <tbody>{pg.rows.map((row) => {
+              if (row.rule) {
+                const r = row.rule, done = c.data.ops.acks[r.id];
+                return (
+                  <tr key={r.id} data-alert={r.id}>
+                    <td className="code">{r.id}</td><td className="nw">{shortDay(r.day)}</td>
+                    <td><Chip tone={r.direction === "above" ? "warn" : "info"} sm>{RULE_LABEL[r.direction]}</Chip><span className="sub">Scenario rule</span></td>
+                    <td>{GROUP_LABEL.OPD_ER}<b style={{ display: "block" }}>{r.ruleName}</b></td>
+                    <td style={{ maxWidth: 360 }}>{r.trigger}</td>
+                    <td>{done ? <span className="ack-done">✓ {done.by} · {shortDay(done.day)}</span> : c.perms.ack ? <Button size="xs" kind="primary" onClick={() => c.ack(r)}>Acknowledge</Button> : <Chip tone="info" sm>Open</Chip>}</td>
+                    <td></td>
+                  </tr>
+                );
+              }
+              const a = row.limit, k = c.data.ops.acks[a.id];
               return (
                 <tr key={a.id} data-alert={a.id}>
                   <td className="code"><button type="button" className="link code" aria-label={"Open alert " + a.id} onClick={() => c.deepen("Alerts", true).set("alertId", a.id)}>{a.id}</button></td><td className="nw">{shortDay(a.day)}</td>

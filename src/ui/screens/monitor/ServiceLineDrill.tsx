@@ -8,7 +8,7 @@ import { serviceValue } from "../../../domain/engine/snapshots";
 import { worse } from "../../../domain/engine/limits";
 import type { Scope } from "../../../domain/types";
 import { actionTypesFor } from "../act/ActionForms";
-import { exclude, lineCut, lineTotals, splitInpatient, targets, type InpatientLine, type LineLevel, type ServiceLine } from "../../../domain/engine/serviceLines";
+import { exclude, inScope, lineCut, lineTotals, splitInpatient, targets, type InpatientLine, type LineLevel, type ServiceLine } from "../../../domain/engine/serviceLines";
 import { avg, int, sar, signed } from "../../../domain/format";
 import { useData } from "../../../state/AppStore";
 import { Icon } from "../../icons";
@@ -26,22 +26,29 @@ const varTone = (v: number | null) => "n " + (v != null && v > 0 ? "t-red" : v !
 const VarHead = ({ children }: { children: string }) => <th className="n">{children}<div className="note" style={{ fontWeight: 400 }}>per patient | total</div></th>;
 
 /** Drill-down on the service lines: month to the as-of day, specialty › doctor › service. */
-export function ServiceLineDrill({ source }: { source: ReactNode }) {
+export function ServiceLineDrill() {
   const c = useData();
   const from = iso(1), to = iso(c.asof);
   const group = c.sel.group, inpatient = group !== "OPD_ER";
   // The lines the app read once when it opened (live app); they are only read here when the app has none.
   const shared = c.serviceLines;
   const [own, setData] = useState<{ lines: InpatientLine[]; loading: boolean; error: string }>({ lines: [], loading: true, error: "" });
-  const data = useMemo(() => (shared ? { lines: (inpatient ? shared.set.inp : shared.set.opd).filter((l) => l.at.slice(0, 10) <= to), loading: false, error: "" } : own), [shared, inpatient, to, own]);
+  const read = useMemo(() => (shared ? { lines: (inpatient ? shared.set.inp : shared.set.opd).filter((l) => l.at.slice(0, 10) <= to), loading: false, error: "" } : own), [shared, inpatient, to, own]);
+  // Only the lines of the chosen account and business unit.
+  const data = useMemo(() => ({ ...read, lines: inScope(read.lines, c.sel.accountId, c.sel.buId) }), [read, c.sel.accountId, c.sel.buId]);
   useEffect(() => {
     if (shared) registerValueNames(shared.set.opd.concat(shared.set.inp).filter((l) => l.svcId).map((l) => [serviceValue(l.svcId!), l.svc] as [string, string]));
   }, [shared]);
   const [tries, setTries] = useState(0);
   const [start, setStart] = useState<LineLevel>("spec");
   const [dept, setDept] = useState<"all" | "opd" | "er">("all");
-  const [open, setOpen] = useState<Record<string, true>>({});
+  // A specialty picked on another screen (Drivers, Limit status) arrives already opened.
+  const [open, setOpen] = useState<Record<string, true>>(() => Object.fromEntries(Object.keys(c.drill.open || {}).map((k) => [k, true as const])));
   const [q, setQ] = useState("");
+  // One search box: digits (with or without a letter prefix, like ABC-123) are a patient code, other text is a name.
+  // Patient codes are only for the roles that may see the patients.
+  const byPatient = c.perms.screens.includes("patients");
+  const patient = byPatient && /^([a-z]+-)?\d+$/i.test(q.trim()) ? q.trim().toLowerCase() : "";
 
   useEffect(() => {
     let live = true;
@@ -98,14 +105,18 @@ export function ServiceLineDrill({ source }: { source: ReactNode }) {
   const levels = (["spec", "doc", "svc"] as LineLevel[]).filter((k) => c.perms.cuts.includes(k));
   const path = levels.slice(Math.max(0, levels.indexOf(start)));
   const split = useMemo(() => (inpatient ? splitInpatient(current) : null), [current, inpatient]);
-  const lines: ServiceLine[] = useMemo(() => (split ? split[group === "ICU" ? "ICU" : "INP"].lines : dept === "all" ? current : current.filter((l) => l.er === (dept === "er"))), [split, group, current, dept]);
+  const inView: ServiceLine[] = useMemo(() => (split ? split[group === "ICU" ? "ICU" : "INP"].lines : dept === "all" ? current : current.filter((l) => l.er === (dept === "er"))), [split, group, current, dept]);
+  // Filtered after the split, so the patient filter never changes which night a line belongs to.
+  const lines = useMemo(() => (patient ? inView.filter((l) => l.patient.toLowerCase().includes(patient)) : inView), [inView, patient]);
   const total = useMemo(() => lineTotals(lines, inpatient), [lines, inpatient]);
   const limit = c.rule?.limit ?? null, min = c.data.setup.general.levelMin;
-  const find = q.trim().toLowerCase();
+  const find = patient ? "" : q.trim().toLowerCase();
   // Worked out on all OPD and ER lines, so the Department switch only picks rows and never changes a target.
-  const shares = useMemo(() => (inpatient || limit == null || !history.months.length ? [] : targets(current, history.months.map((m) => exclude(m.lines, excluded)), limit)), [current, history.months, excluded, limit, inpatient]);
+  const shares = useMemo(() => (inpatient || limit == null || !history.months.length ? [] : targets(current, history.months.map((m) => exclude(inScope(m.lines, c.sel.accountId, c.sel.buId), excluded)), limit)), [current, history.months, excluded, limit, inpatient, c.sel.accountId, c.sel.buId]);
   /** The share of the limit total that belongs to a row, or null when the row has no target (a service). */
   const shareOf = (spec: string | undefined, doc: string | undefined) => {
+    // A target is for all the patients of a row, so it cannot be compared with the filtered ones.
+    if (patient) return null;
     const mine = shares.filter((s) => (dept === "all" || s.dept === (dept === "er" ? "ER" : "OPD")) && (spec === undefined || s.spec === spec) && (doc === undefined ? s.doc === undefined : s.doc === doc));
     return mine.length ? mine.reduce((t, s) => t + s.amount, 0) : null;
   };
@@ -130,6 +141,13 @@ export function ServiceLineDrill({ source }: { source: ReactNode }) {
         const share = inpatient || k === "svc" ? null : shareOf(scope.spec, scope.doc);
         const target = share != null && r.patients ? share / r.patients : null, gap = share == null ? null : r.charge - share;
         const miss = Object.values(scope).includes(""), allowed = actionTypesFor(c.data.setup.actionTypes, scope).length > 0;
+        // A subscription keeps the doctor by number when it is known (the daily flow looks for it), else by name.
+        const docKey = scope.doc ? c.doctorKeyOf(scope.doc) || scope.doc : "";
+        const alertTip = patient ? "Clear the patient code to add an alert" : miss ? "The value is missing in the source" : k === "svc" && !svcId ? "The service number is not known" : k === "svc" && scope.doc && !docKey.startsWith("DR-") ? "This doctor has no doctor number yet, and the daily flow would fail on a service alert for them" : !c.rule ? "No limit rule on this day" : "";
+        const alertOn = () => {
+          const to = scope.doc ? { ...scope, doc: docKey } : scope;
+          c.setSubscriptionDraft({ accountId: c.sel.accountId, buId: c.sel.buId, group, scope: to, name, path: pathText(to, valName) || name, now: { status: c.rule && judged ? rowStatus(r.charge, count, c.rule, min) : "nodata", avg: r.average, limit: limit ?? 0, min, exact: true } });
+        };
         rows.push(
           <tr key={id} className={"d" + depth} data-level={k} data-name={r.value}>
             <td><div className="tn" style={{ paddingLeft: depth * 26 }}>
@@ -143,8 +161,9 @@ export function ServiceLineDrill({ source }: { source: ReactNode }) {
             <td className="n">{avg(r.average)}</td>
             {!inpatient && <td className={varTone(gap)}><Var total={gap} count={r.patients} /></td>}
             <td className={varTone(over)}><Var total={over} count={count} /></td>
-            {c.perms.createAction && <td><div style={{ display: "flex", justifyContent: "flex-end" }}>
-              <IconAction icon="plus" label={"Create action for " + nm} tip={miss ? "The value is missing in the source" : !allowed ? "No action type allows this level" : "Add an action for this row"} disabled={miss || !allowed} onClick={() => c.setActionDraft({ scope, level: true, direction: over != null && over > 0 && hot ? "Decrease" : "", figures: { businessUnit: "", specialty: "", doctor: "", diagnosis: "", serviceCode: "", service: "", patients: r.patients, charge: r.charge, average: r.average, overUnder: over } })}>Action</IconAction>
+            {(c.perms.createAction || c.perms.editSetup) && <td><div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
+              {c.perms.createAction && <IconAction icon="plus" label={"Create action for " + nm} tip={patient ? "Clear the patient code to add an action" : miss ? "The value is missing in the source" : !allowed ? "No action type allows this level" : "Add an action for this row"} disabled={miss || !allowed || !!patient} onClick={() => c.setActionDraft({ scope, level: true, direction: over != null && over > 0 && hot ? "Decrease" : "", figures: { businessUnit: "", specialty: "", doctor: "", diagnosis: "", serviceCode: "", service: "", patients: r.patients, charge: r.charge, average: r.average, overUnder: over } })}>Action</IconAction>}
+              {c.perms.editSetup && <IconAction icon="bell" label={"Subscribe to alerts for " + nm} tip={alertTip || "Put an alert on this row"} disabled={!!alertTip} onClick={alertOn}>Alert</IconAction>}
             </div></td>}
           </tr>,
         );
@@ -178,24 +197,24 @@ export function ServiceLineDrill({ source }: { source: ReactNode }) {
     {cards}
     <Card>
       <div className="toolbar">
-        {source}
         <Field label="Start from" float="fixed"><Segmented label="Start from" value={start} onChange={(v) => { setStart(v as LineLevel); setOpen({}); }} options={levels.map((k) => [k, NAMES[k]] as [LineLevel, string])} /></Field>
         {!inpatient && <Field label="Department" float="fixed"><Segmented label="Department" value={dept} onChange={(v) => setDept(v as "all" | "opd" | "er")} options={[["all", "All"], ["opd", "Outpatient"], ["er", "ER"]]} /></Field>}
-        <SearchBox value={q} onChange={setQ} placeholder={`Search ${NAMES[path[0] ?? "spec"].toLowerCase()}`} />
+        <SearchBox value={q} onChange={setQ} placeholder={`Search ${NAMES[path[0] ?? "spec"].toLowerCase()}${byPatient ? " or patient code" : ""}`} />
       </div>
       <p className="note" style={{ margin: "10px 0" }}>
-        Calculated from the service lines, {fmtDay(1)} to {fmtDay(c.asof)}. Charge is the company share. Services on the exclusion list are not counted or listed. Unbilled lines are not separated yet. The lines have no business unit, so all of them are included.
-        {!inpatient && (history.loading ? " Loading the past months for the targets…" : history.error ? " The targets could not be calculated: " + history.error : history.months.length ? ` Target: the limit split by each specialty's and doctor's usual charge in ${history.months.map((m) => m.name).join(" and ")}.` : " There is no past month, so there are no targets.")}
-        {inpatient && " ICU includes CCU, PICU, NICU and IMCU for now. Nights are counted from the Accommodation lines."}
+        Calculated from the service lines, {fmtDay(1)} to {fmtDay(c.asof)}. Charge is the company share. Services on the exclusion list are not counted or listed. Unbilled lines are not separated yet.
+        {patient && ` Showing only patient codes that contain "${q.trim()}".${inpatient ? "" : " Targets are hidden while this filter is on."}`}
+        {!inpatient && !patient && (history.loading ? " Loading the past months for the targets…" : history.error ? " The targets could not be calculated: " + history.error : history.months.length ? ` Target: the limit split by each specialty's and doctor's usual charge in ${history.months.map((m) => m.name).join(" and ")}.` : " There is no past month, so there are no targets.")}
+        {inpatient && " ICU includes CCU, PICU, NICU and IMCU. Nights are counted from the Accommodation lines."}
       </p>
       {data.loading || codes.loading ? <Empty title="Loading the service lines…" />
         : codes.error ? <Empty title="The excluded codes could not be loaded" icon="alert">{codes.error}<div style={{ marginTop: 10 }}><Button kind="primary" onClick={() => setTries((n) => n + 1)}>Try again</Button></div></Empty>
         : data.error ? <Empty title="The service lines could not be loaded" icon="alert">{data.error}<div style={{ marginTop: 10 }}><Button kind="primary" onClick={() => setTries((n) => n + 1)}>Try again</Button></div></Empty>
-        : !rows.length ? <Empty title={find ? "No rows match the search" : "No service lines for these days"} /> : (
+        : !rows.length ? <Empty title={patient && !lines.length ? "No service lines for this patient code" : find ? "No rows match the search" : "No service lines for these days"} /> : (
           <div className="tw sticky-first sticky-head sticky-foot"><table className="dt" data-source="lines">
-            <thead><tr><th>{path.map((k) => NAMES[k]).join(" › ")}</th><th>Status</th><th className="n">{inpatient ? "Patient-nights" : "Patients"}</th><th className="n">Charge (SAR)</th>{!inpatient && <th className="n">Target</th>}<th className="n">Average</th>{!inpatient && <VarHead>Above / below target (SAR)</VarHead>}<VarHead>{inpatient ? "Over / under (SAR)" : "Over / under limit (SAR)"}</VarHead>{c.perms.createAction && <th></th>}</tr></thead>
+            <thead><tr><th>{path.map((k) => NAMES[k]).join(" › ")}</th><th>Status</th><th className="n">{inpatient ? "Patient-nights" : "Patients"}</th><th className="n">Charge (SAR)</th>{!inpatient && <th className="n">Target</th>}<th className="n">Average</th>{!inpatient && <VarHead>Above / below target (SAR)</VarHead>}<VarHead>{inpatient ? "Over / under (SAR)" : "Over / under limit (SAR)"}</VarHead>{(c.perms.createAction || c.perms.editSetup) && <th></th>}</tr></thead>
             <tbody>{rows}</tbody>
-            <tfoot><tr><td>Total</td><td></td><td className="n">{int(inpatient ? total.nights : total.patients)}</td><td className="n">{int(total.charge)}</td>{!inpatient && <td className="n">{totalTarget == null ? "—" : avg(totalTarget)}</td>}<td className="n">{avg(total.average)}</td>{!inpatient && <td className={varTone(totalGap)}><Var total={totalGap} count={total.patients} /></td>}<td className={varTone(gapAll)}><Var total={gapAll} count={count} /></td>{c.perms.createAction && <td></td>}</tr></tfoot>
+            <tfoot><tr><td>Total</td><td></td><td className="n">{int(inpatient ? total.nights : total.patients)}</td><td className="n">{int(total.charge)}</td>{!inpatient && <td className="n">{totalTarget == null ? "—" : avg(totalTarget)}</td>}<td className="n">{avg(total.average)}</td>{!inpatient && <td className={varTone(totalGap)}><Var total={totalGap} count={total.patients} /></td>}<td className={varTone(gapAll)}><Var total={gapAll} count={count} /></td>{(c.perms.createAction || c.perms.editSetup) && <td></td>}</tr></tfoot>
           </table></div>
         )}
       <div className="recon">

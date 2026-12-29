@@ -110,6 +110,16 @@
           "entitySetName": "ilc_targets",
           "logicalName": "ilc_target",
           "isHidden": false
+        },
+        "scenariorules": {
+          "entitySetName": "ilc_scenariorules",
+          "logicalName": "ilc_scenariorule",
+          "isHidden": false
+        },
+        "scenarioruletargets": {
+          "entitySetName": "ilc_scenarioruletargets",
+          "logicalName": "ilc_scenarioruletarget",
+          "isHidden": false
         }
       },
       "environmentVariableName": ""

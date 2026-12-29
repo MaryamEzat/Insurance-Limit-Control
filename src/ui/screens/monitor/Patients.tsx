@@ -4,14 +4,14 @@
  * confirmed clinical flexibility AND patient agreement, and is refused when a January booking already
  * exists (duplicate) or coverage needs review.
  *
- * Two sources: patient-level data sets (visits, services, appointments) show the full review below; the SQL snapshots data set
- * shows the list of Charge Per Patient (one row per patient: charge, visits, patient-nights), because that table has no
- * specialty, doctor, visit or appointment detail.
+ * Three sources: the live app lists the patients of the service lines; patient-level data sets (visits, services, appointments)
+ * show the full review below; the test snapshot data shows the list of Charge Per Patient.
  */
 import { useEffect, useMemo, useState } from "react";
-import { DIM, fmtDay, isoToDay, shortDay } from "../../../domain/calendar";
+import { DIM, fmtDay, iso, isoToDay, shortDay } from "../../../domain/calendar";
 import { GROUP_LABEL, valName } from "../../../domain/constants";
 import { filterLines, type DrillFilter } from "../../../domain/engine/drill";
+import { exclude, inScope, splitInpatient, type InpatientLine, type ServiceLine } from "../../../domain/engine/serviceLines";
 import { resolvePatients, SOURCE_BU } from "../../../domain/engine/snapshots";
 import { avg, int, sar } from "../../../domain/format";
 import type { PatientSnapshotRow } from "../../../domain/types";
@@ -25,7 +25,104 @@ interface Pt { id: string; spec: string; doc: string; visits: number; nights: nu
 
 export function Patients() {
   const c = useData();
+  if (c.serviceLines) return <LinePatients />;
   return c.source === "snapshot" ? <SnapshotPatients /> : <PatientLevelPatients />;
+}
+
+interface LinePt { code: string; departments: string; spec: string; doc: string; visits: number; nights: number; charge: number; perNight: number | null; lines: (ServiceLine & { at: string })[] }
+
+/** The value with the highest charge. */
+const top = (by: Map<string, number>) => [...by].sort((a, b) => b[1] - a[1])[0]?.[0] || "";
+
+/** Patients of the live app: the month's service lines up to the As-of day, excluded services not charged nor listed. */
+function LinePatients() {
+  const c = useData(), shared = c.serviceLines!;
+  const g = c.sel.group, nights = g !== "OPD_ER", L = c.rule?.limit || 0;
+  const [q, setQ] = useViewState("lineq1", ""), [view, setView] = useViewState<"all" | "flag">("lineview1", "all");
+  const [sort, setSort] = useViewState<"charge" | "id">("linesort1", "charge"), [open, setOpen] = useViewState<string | null>("linePatient", null);
+  const to = iso(c.asof);
+  // A patient opens as a page of its own: the browser's Back returns to the list.
+  const openPatient = (code: string) => c.deepen("Patients").set("linePatient", code);
+  const pts: LinePt[] = useMemo(() => {
+    const codes = new Set(shared.codes.filter((x) => !x.deactivated && x.accountId === c.sel.accountId && x.group === (nights ? "INP_ICU" : "OPD_ER")).map((x) => x.code.toLowerCase()));
+    const all: InpatientLine[] = exclude(inScope(nights ? shared.set.inp : shared.set.opd, c.sel.accountId, c.sel.buId), codes).filter((l) => l.at.slice(0, 10) <= to);
+    const lines = (g === "OPD_ER" ? all : splitInpatient(all)[g].lines) as (ServiceLine & { at: string })[];
+    const by = new Map<string, { depts: Set<string>; visits: Set<string>; nights: Set<string>; charge: number; spec: Map<string, number>; doc: Map<string, number>; lines: LinePt["lines"] }>();
+    const add = (m: Map<string, number>, k: string, v: number) => { if (k) m.set(k, (m.get(k) || 0) + v); };
+    lines.forEach((l) => {
+      if (!l.patient) return;
+      let p = by.get(l.patient);
+      if (!p) by.set(l.patient, (p = { depts: new Set(), visits: new Set(), nights: new Set(), charge: 0, spec: new Map(), doc: new Map(), lines: [] }));
+      p.depts.add(nights ? (g === "ICU" ? "ICU" : "INP") : l.er ? "ER" : "OPD");
+      if (l.visit) p.visits.add(l.visit);
+      if (l.night) p.nights.add(l.night);
+      if (l.excluded) return;
+      p.charge += l.charge; add(p.spec, l.spec, l.charge); add(p.doc, l.doc, l.charge); p.lines.push(l);
+    });
+    return [...by].map(([code, p]) => ({ code, departments: [...p.depts].sort().join(", "), spec: top(p.spec), doc: top(p.doc), visits: p.visits.size, nights: p.nights.size, charge: p.charge, perNight: p.nights.size ? p.charge / p.nights.size : null, lines: p.lines }));
+  }, [shared, c.sel.accountId, c.sel.buId, g, nights, to]);
+  const flagged = (p: LinePt) => (nights ? (p.perNight || 0) > L : p.charge > L);
+  const shown = pts
+    .filter((p) => (!q || p.code.toLowerCase().includes(q.trim().toLowerCase())) && (view === "all" || flagged(p)))
+    .sort((a, b) => (sort === "charge" ? b.charge - a.charge : a.code < b.code ? -1 : 1));
+  const pg = usePagination(shown, [q, view, sort, g, c.sel.accountId, c.sel.buId, to].join("|")), vis = pg.rows;
+  const one = pts.find((p) => p.code === open);
+  const linePg = usePagination(one ? [...one.lines].sort((a, b) => a.at.localeCompare(b.at)) : [], [open, g, to].join("|"));
+  const head = <PageHead title="Patients" sub={`Patient-level review for ${c.title}. Patient IDs only. ${nights ? "Average per patient-night is compared with the limit for information." : `A patient whose month-to-date charge exceeds the contract limit of SAR ${int(L)} is flagged for rebooking review.`}`} />;
+  if (!c.rule || !c.m) return <>{head}<NoRule /></>;
+  if (one) return (
+    <>
+      <PageHead title={`Patient ${one.code}`} sub={`${c.title} · ${fmtDay(1)} to ${fmtDay(c.asof)}`} />
+      <div style={{ display: "flex", justifyContent: "flex-start", marginBottom: 10 }}>
+        <Button kind="ghost" icon="chevronLeft" onClick={() => (c.backLabel === "Patients" ? history.back() : setOpen(null))}>Back to patients</Button>
+      </div>
+      <Safety text="Financial flags never block care. Keep medically indicated dates." />
+      <div className="kpis">
+        <Kpi label="Charge" value={sar(one.charge)} icon="coins" sub="Company share, month to date" />
+        <Kpi label="Visits" value={int(one.visits)} icon="calendar" sub={one.departments} />
+        {nights && <Kpi label="Nights" value={int(one.nights)} icon="bed" sub={one.perNight == null ? "No night recorded" : `Average ${avg(one.perNight)} per night`} />}
+        <Kpi label="Review" value={flagged(one) ? "Above limit" : "Within"} tone={flagged(one) ? "warn" : "ok"} icon={flagged(one) ? "alert" : "checkCircle"} sub={`Contract limit ${sar(L)}${nights ? " per night" : ""}`} />
+      </div>
+      <Card title="Services" icon="doc" sub={`${int(one.lines.length)} service lines`}>
+        <div className="tw"><table className="dt compact"><thead><tr><th>Date</th><th>Service</th><th>Specialty</th><th>Doctor</th><th className="n">Charge (SAR)</th></tr></thead>
+          <tbody>{linePg.rows.map((l, i) => (
+            <tr key={i}><td>{shortDay(isoToDay(l.at.slice(0, 10)))}</td><td>{l.svc || "—"}</td><td>{l.spec || "—"}</td><td>{l.doc || "—"}</td><td className="n">{avg(l.charge)}</td></tr>
+          ))}</tbody></table></div>
+        <Pagination pager={linePg} />
+      </Card>
+    </>
+  );
+  const total = pts.reduce((a, p) => a + p.charge, 0);
+  return (
+    <>
+      {head}
+      <Safety text="Financial flags never block care. Keep medically indicated dates." />
+      <div className="kpis">
+        <Kpi label="Unique patients" value={int(pts.length)} icon="users" sub={`${GROUP_LABEL[g]} · month to date`} />
+        <Kpi label={nights ? "Above the limit per night" : "Above the limit"} value={int(pts.filter(flagged).length)} icon="alert" tone="warn" sub={nights ? `Average per night above SAR ${int(L)}` : `Month charge above SAR ${int(L)}`} />
+        <Kpi label="Charge of these patients" value={sar(total)} icon="coins" sub={`${fmtDay(1)} to ${fmtDay(c.asof)}`} />
+        <Kpi label={nights ? "Limit per patient-night" : "Contract limit"} value={sar(L)} icon="target" sub="From the limit rule" />
+      </div>
+      <Card title="Patient list" icon="users" sub={`${int(shown.length)} patients · from the service lines`}>
+        <div className="toolbar">
+          <Select label="Sort" value={sort} onChange={(v) => setSort(v as "charge" | "id")} options={[["charge", "Highest charge first"], ["id", "Patient code"]]} />
+          <SearchBox value={q} onChange={setQ} placeholder="Patient code" />
+        </div>
+        <div style={{ marginBottom: 10 }}><QuickChips value={view} onChange={setView} items={[["all", "All", pts.length], ["flag", nights ? "Above limit per night" : "Above limit", pts.filter(flagged).length]]} /></div>
+        {!vis.length ? <Empty title={pts.length ? "No patients match" : "No service lines for this limit up to this day"} icon="search" /> : (
+          <div className="tw"><table className="dt compact" data-patients="lines"><thead><tr><th>Patient</th><th>Department</th><th>Main specialty</th><th>Main doctor</th><th className="n">Visits</th>{nights && <th className="n">Nights</th>}<th className="n">Charge (SAR)</th><th>Review</th></tr></thead>
+            <tbody>{vis.map((p) => (
+              <tr key={p.code} data-patient={p.code} style={{ cursor: "pointer" }} onClick={() => openPatient(p.code)}>
+                <td className="code"><button type="button" className="link" aria-label={"Open patient " + p.code}>{p.code}</button></td><td>{p.departments}</td><td>{p.spec || "—"}</td><td>{p.doc || "—"}</td><td className="n">{int(p.visits)}</td>{nights && <td className="n">{int(p.nights)}</td>}<td className="n">{int(p.charge)}</td>
+                <td>{flagged(p) ? <Chip tone="warn" sm icon="alert">{nights ? `${avg(p.perNight)} / night` : `+${int(p.charge - L)} above`}</Chip> : <span className="t-muted">Within</span>}</td>
+              </tr>
+            ))}</tbody></table></div>
+        )}
+        <Pagination pager={pg} />
+        <p className="note" style={{ marginTop: 10 }}>Calculated from the service lines: company share, services on the exclusion list not counted or listed.</p>
+      </Card>
+    </>
+  );
 }
 
 /** Charge Per Patient rows already read, by repository and DataDate (one DataDate holds thousands of rows). */

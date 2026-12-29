@@ -59,6 +59,7 @@ export function RowAlertForm({ draft, onClose }: { draft: RowAlertDraft; onClose
           : now.status === "nodata" ? <LevelChip s="nodata" nights={nights} />
           : <><LevelChip s={now.status} nights={nights} /> average {avg(now.avg)} · limit {avg(now.limit)}</>}</p>
       </div>
+      {!(draft.group === "OPD_ER" && draft.scope.doc && draft.scope.svc) && <p className="note" data-row-alert-level>This level is raised by <b>Refresh now</b> on the Alerts page. The daily flow does not check it yet: it only checks one service of one doctor, on the OPD & ER limit.</p>}
       <div className="fg">
         <Select wide label="Alert when the average is" value={when} onChange={(x) => setWhen(x as "warning" | "overLimit")} options={WHEN} />
       </div>

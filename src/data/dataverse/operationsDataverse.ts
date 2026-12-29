@@ -17,13 +17,14 @@ import { ALERT_LABEL } from "../../domain/constants";
 import { hasLevel, levelScope } from "../../domain/engine/alerts";
 import { getClient } from "@microsoft/power-apps/data";
 import { dataSourcesInfo } from "../../../.power/schemas/appschemas/dataSourcesInfo";
-import type { Acknowledgement, Action, ActionFigures, ActivityEntry, ActivityEvent, Alert, DailyResult, LimitRule, Notification, NextMonthRequest, Operations, RescheduleItem, Scope, MonthCloseSnapshot } from "../../domain/types";
+import type { Acknowledgement, Action, ActionFigures, ActivityEntry, ActivityEvent, Alert, DailyResult, LimitRule, Notification, NextMonthRequest, Operations, RescheduleItem, Scope, MonthCloseSnapshot, RuleAlert } from "../../domain/types";
 import type { Ilc_actionsBase } from "../../generated/models/Ilc_actionsModel";
 import type { Ilc_alertsBase } from "../../generated/models/Ilc_alertsModel";
 import type { Ilc_changelogsBase } from "../../generated/models/Ilc_changelogsModel";
 import type { Ilc_dailystatusesBase } from "../../generated/models/Ilc_dailystatusesModel";
 import { Ilc_actionsService } from "../../generated/services/Ilc_actionsService";
 import { Ilc_alertsService } from "../../generated/services/Ilc_alertsService";
+import { Ilc_scenariorulesService } from "../../generated/services/Ilc_scenariorulesService";
 import { Ilc_changelogsService } from "../../generated/services/Ilc_changelogsService";
 import { Ilc_dailystatusesService } from "../../generated/services/Ilc_dailystatusesService";
 import { SystemusersService } from "../../generated/services/SystemusersService";
@@ -33,6 +34,10 @@ import { IdMap, asBase, bind, currentSystemUser, dateOnly, friendly, isGuid, mus
 import type { DataverseSetupRepository } from "./setupDataverse";
 
 const inMonth = (day: number) => day >= 1 && day <= DIM;
+/** ilc_severity of the alerts of scenario rules. */
+const ABOVE_TARGET = 100000004, BELOW_TARGET = 100000005;
+/** The scenario rule of an alert row (the column is newer than the generated model). */
+const scenarioRuleOf = (r: object) => (r as { _ilc_scenarioruleid_value?: string })._ilc_scenarioruleid_value || "";
 /** "17 Dec 14:05": the display time of a stored time stamp, and its day of the monitored month. */
 function when(stamp: unknown): { at: string; day: number; time: string } | null {
   const s = stampOf(stamp);
@@ -80,7 +85,7 @@ export class DataverseOperationsRepository implements OperationsRepository {
 
     const [dailyRows, alertRows, actionRows, logRows] = await Promise.all([
       readAll("Daily results", (o) => Ilc_dailystatusesService.getAll(o), { select: ["ilc_dailystatusid", "_ilc_limitruleid_value", "ilc_statusdate", "ilc_lastrefresh", "ilc_patientsornights", "ilc_charge", "ilc_limitamount", "ilc_average", "ilc_headroom", "ilc_utilizationpercent", "ilc_loss", "ilc_statustodayst", "ilc_statusexpected", "ilc_expectedpatientsornightsatmonthend", "ilc_expectedcharge", "ilc_isrushday"], filter: "statecode eq 0" }),
-      readAll("Alerts", (o) => Ilc_alertsService.getAll(o), { select: ["ilc_alertid", "ilc_alertname", "_ilc_dailystatusid_value", "_ilc_alertsubscriptionid_value", "ilc_alertdate", "ilc_severity", "ilc_triggertext", "_ilc_ackby_value", "ilc_ackon"], filter: "statecode eq 0" }),
+      readAll("Alerts", (o) => Ilc_alertsService.getAll(o), { select: ["ilc_alertid", "ilc_alertname", "_ilc_dailystatusid_value", "_ilc_alertsubscriptionid_value", "_ilc_scenarioruleid_value", "ilc_alertdate", "ilc_severity", "ilc_triggertext", "_ilc_ackby_value", "ilc_ackon"], filter: "statecode eq 0" }),
       readAll("Actions", (o) => Ilc_actionsService.getAll(o), { select: ["ilc_actionid", "ilc_actionname", "_ilc_limitruleid_value", "_ilc_actiontypeid_value", "_ilc_alertid_value", "ilc_specialtyid", "ilc_doctorid", "ilc_diagnosiscode", "ilc_servicecode", "ilc_direction", "ilc_ownerteam", "_ilc_assignedto_value", "ilc_duedate", "ilc_status", "ilc_outcome", "ilc_averagebefore", "createdon", "_createdby_value"], filter: "statecode eq 0" }),
       readAll("Activity log", (o) => Ilc_changelogsService.getAll(o), { select: ["ilc_changelogid", "ilc_tablename", "ilc_recordid", "ilc_fieldname", "ilc_oldvalue", "ilc_newvalue", "_ilc_changedby_value", "ilc_changedon", "ilc_eventtype", "ilc_note", "createdon"], orderBy: ["createdon desc"], top: 3000 }),
     ]);
@@ -105,7 +110,28 @@ export class DataverseOperationsRepository implements OperationsRepository {
 
     const alerts: Alert[] = [];
     const acks: Record<string, Acknowledgement> = {};
+    // Alerts of scenario rules have no daily result. A problem with the rule names must not stop the other alerts.
+    const ruleAlerts: RuleAlert[] = [];
+    const ruleNames = new Map<string, string>();
+    if (alertRows.some((r) => scenarioRuleOf(r))) {
+      try {
+        for (const x of await readAll("Scenario rules", (o) => Ilc_scenariorulesService.getAll(o), { select: ["ilc_scenarioruleid", "ilc_name"] })) ruleNames.set(x.ilc_scenarioruleid, text(x.ilc_name));
+      } catch (e) {
+        console.warn("Scenario rule names could not be read", e);
+      }
+    }
     alertRows.forEach((r) => {
+      const scenarioRule = scenarioRuleOf(r);
+      if (scenarioRule) {
+        const severity = Number(r.ilc_severity), date = dateOnly(r.ilc_alertdate);
+        const direction = severity === ABOVE_TARGET ? "above" : severity === BELOW_TARGET ? "below" : null;
+        if (!direction || !date || !inMonth(isoToDay(date))) return;
+        const id = this.alertIds.show(r.ilc_alertid, r.ilc_alertname);
+        ruleAlerts.push({ id, direction, ruleName: ruleNames.get(scenarioRule) || "Scenario rule", day: isoToDay(date), trigger: text(r.ilc_triggertext) });
+        const ack = when(r.ilc_ackon);
+        if (ack) acks[id] = { by: who(r._ilc_ackby_value, "Someone"), at: ack.at, day: Math.min(Math.max(ack.day, 1), DIM) };
+        return;
+      }
       const link = dailyByGuid.get(r._ilc_dailystatusid_value || ""), type = ALERT_EVENT.value(r.ilc_severity), date = dateOnly(r.ilc_alertdate);
       if (!link || !type || !date) return;
       const day = isoToDay(date);
@@ -152,7 +178,7 @@ export class DataverseOperationsRepository implements OperationsRepository {
       });
     });
 
-    return structuredClone({ acks, alerts, daily, actions, activity, ...this.session });
+    return structuredClone({ acks, alerts, ruleAlerts, daily, actions, activity, ...this.session });
   }
 
   /* ---------------- write ---------------- */

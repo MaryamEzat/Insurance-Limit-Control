@@ -124,6 +124,20 @@ export const dataSourcesInfo = {
     "dataSourceType": "Dataverse",
     "apis": {}
   },
+  "ilc_scenariorules": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "ilc_scenarioruleid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "ilc_scenarioruletargets": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "ilc_scenarioruletargetid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
   "ilc_servicelines": {
     "tableId": "",
     "version": "",

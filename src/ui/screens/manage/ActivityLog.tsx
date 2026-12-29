@@ -39,7 +39,7 @@ function Note({ text }: { text: string }) {
   );
 }
 
-const EVENTS: ActivityEvent[] = ["Rule changed", "Setting changed", "Subscription added", "Subscription changed", "Subscription removed", "Alert raised", "Alert acknowledged", "Action created", "Action status changed", "Action reassigned", "Message sent"];
+const EVENTS: ActivityEvent[] = ["Rule changed", "Setting changed", "Subscription added", "Subscription changed", "Subscription removed", "Scenario rule added", "Scenario rule changed", "Alert raised", "Alert acknowledged", "Action created", "Action status changed", "Action reassigned", "Message sent"];
 
 /**
  * Settings › Activity log (admin only). Read only for everyone: no edit, no delete.

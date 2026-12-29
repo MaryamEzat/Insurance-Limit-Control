@@ -12,7 +12,7 @@
 import { Ilc_generalsettingsService } from "../../generated/services/Ilc_generalsettingsService";
 import { Ilc_targetsService } from "../../generated/services/Ilc_targetsService";
 import type { Ilc_targetsBase } from "../../generated/models/Ilc_targetsModel";
-import { exclude, targetRows } from "../../domain/engine/serviceLines";
+import { exclude, inScope, targetRows } from "../../domain/engine/serviceLines";
 import { ruleOn } from "../../domain/engine/limits";
 import type { Setup } from "../../domain/types";
 import { loadExclusions } from "./exclusionsDataverse";
@@ -74,7 +74,7 @@ export async function saveTargetsIfNeeded(setup: Setup, accountId: string, buId:
       loadExclusions(),
     ]);
     const excluded = new Set(codes.filter((x) => !x.deactivated && x.accountId === rule.accountId && x.group === "OPD_ER").map((x) => x.code.toLowerCase()));
-    const rows = targetRows(exclude(lines, excluded), past.filter((m) => m.length).map((m) => exclude(m, excluded)), rule.limit);
+    const rows = targetRows(exclude(inScope(lines, rule.accountId, buId), excluded), past.map((m) => inScope(m, rule.accountId, buId)).filter((m) => m.length).map((m) => exclude(m, excluded)), rule.limit);
 
     const saved = await readAll("Targets", (o) => Ilc_targetsService.getAll(o), { select: ["ilc_targetid", "ilc_key", "ilc_isactive"] });
     const byKey = new Map(saved.map((r) => [r.ilc_key, r] as const));

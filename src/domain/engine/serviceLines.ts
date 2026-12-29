@@ -3,6 +3,8 @@
  * Charge is the company share. Patients are counted once in each row, so rows are never added up to get patients.
  * No exclusions and no "billed" rule yet: the lines have no billed column.
  */
+import { SOURCE_BU } from "./snapshots";
+
 export interface ServiceLine {
   patient: string;
   er: boolean;
@@ -17,6 +19,11 @@ export interface ServiceLine {
   /** An excluded service: not charged and not listed. Its patient and night still count. */
   excluded?: boolean;
   charge: number;
+  /** Account and business unit of the line (Dataverse ids). */
+  account?: string;
+  bu?: string;
+  /** The visit the line belongs to. */
+  visit?: string;
   /** INP and ICU: patient and date, on a line of a day that has a night in this unit. */
   night?: string;
 }
@@ -48,7 +55,7 @@ export function lineCut(lines: ServiceLine[], level: LineLevel, perNight = false
   return [...groups].map(([value, ls]) => ({ value, lines: ls, ...lineTotals(ls, perNight) })).sort((a, b) => b.charge - a.charge);
 }
 
-/** Room classes counted in the ICU limit. PICU, NICU and IMCU are here for now (28 Dec), until the business decides. */
+/** Room classes counted in the ICU limit. CCU, PICU, NICU and IMCU are ICU (PICU, NICU and IMCU confirmed 29 Dec). */
 export const ICU_ROOM_CLASSES = ["ICU", "ICU ISOLATION", "CCU", "PICU", "NICU", "IMCU"];
 const unitOfRoom = (room: string): Unit => (ICU_ROOM_CLASSES.includes(room.trim().toUpperCase()) ? "ICU" : "INP");
 
@@ -85,6 +92,12 @@ export function splitInpatient(lines: InpatientLine[]): Record<Unit, { lines: Se
     out[unit ?? unitOfRoom(l.room)].lines.push({ ...l, night: mine?.has(day) ? l.patient + "|" + day : undefined });
   }
   return out;
+}
+
+/** The lines of one account and business unit. "All" (or the "All hospitals" unit) keeps every unit. */
+export function inScope<T extends ServiceLine>(lines: T[], accountId: string, buId: string): T[] {
+  const account = accountId.toLowerCase(), bu = buId === "All" || buId === SOURCE_BU.id ? "" : buId.toLowerCase();
+  return lines.filter((l) => (!l.account || l.account === account) && (!bu || !l.bu || l.bu === bu));
 }
 
 /** `codes` holds lower-case exclusion codes. */

@@ -92,7 +92,11 @@ export function SubscriptionForm({ rec, onClose }: { rec?: AlertSubscription; on
   const [opened] = useState<string[]>(() => (rec ? [...rec.people] : []));
   const instant = true;
   // Specialty, doctor and diagnosis values seen in the Dotcare data (doctor filtered by specialty).
-  const values = (k: ScopeField, filter: Scope = {}) => c.scopeOptions(k, filter);
+  const values = (k: ScopeField, filter: Scope = {}) => {
+    const list = c.scopeOptions(k, filter, c.serviceLines ? { accountId: f.accountId, group: f.group === "All" ? "OPD_ER" : f.group } : undefined);
+    // Any doctor of the lines can be chosen. The number is kept when it is known, because the daily flow looks for it.
+    return k === "doc" && c.serviceLines ? list.map((name) => c.doctorKeyOf(name) || name) : list;
+  };
   const show = (x: AlertSubscription) => ({
     type: SUBSCRIPTION_TYPE_LABEL[x.type], scope: scopeText(x) + (hasLevel(x) ? " · " + levelText(x.scope) : ""), sendWhen: x.type === "instant" && x.sendWhen ? ALERT_LABEL[x.sendWhen] : "—",
     people: x.people.map((id) => c.people.find((p) => p.id === id)?.name || id).join(", ") || "—", time: x.time || "—", active: x.active ? "On" : "Off",
@@ -105,7 +109,9 @@ export function SubscriptionForm({ rec, onClose }: { rec?: AlertSubscription; on
     sendWhen: !f.sendWhen && "Please choose when this alert should be sent.",
     // SQL snapshots give exact unique patients only for one service of one doctor (one source row): a specialty or a doctor
     // on its own has no exact average, so it cannot be judged. Until the source gives those, such an alert is not allowed.
-    svc: c.source === "snapshot" && !!(f.scope.spec || f.scope.doc || f.scope.svc) && !(f.scope.doc && f.scope.svc)
+    svc: c.serviceLines
+      ? !!f.scope.doc && !!f.scope.svc && !f.scope.doc.startsWith("DR-") && "This doctor has no doctor number yet, and the daily flow would fail on a service alert for them. Clear the service, or choose another doctor."
+      : c.source === "snapshot" && !!(f.scope.spec || f.scope.doc || f.scope.svc) && !(f.scope.doc && f.scope.svc)
       && "Choose a doctor and a service. A specialty or a doctor on its own has no exact average in the data yet, so it cannot raise an alert. Or clear the level to alert on the whole limit.",
   });
   const save = async () => {
@@ -140,6 +146,7 @@ export function SubscriptionForm({ rec, onClose }: { rec?: AlertSubscription; on
           <Select label="Send when" value={f.sendWhen} onChange={(x) => setF({ ...f, sendWhen: x as AlertType })} {...v.f("sendWhen")} options={SEND_WHEN_TYPES.map((t) => [t, ALERT_LABEL[t]] as [string, string])} />
         </>}
 
+        {instant && !!c.serviceLines && !!(f.scope.spec || f.scope.doc || f.scope.svc) && !(f.scope.doc && f.scope.svc) && <p className="note" style={{ gridColumn: "1 / -1" }}>This level is raised by <b>Refresh now</b> on the Alerts page. The daily flow does not check it yet.</p>}
         <Select label="Active" value={f.active ? "On" : "Off"} onChange={(v) => setF({ ...f, active: v === "On" })} options={["On", "Off"]} />
       </div>
     </Modal>

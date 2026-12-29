@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { liveSnapshots } from "../../../data";
 import { ServiceLineDrill } from "./ServiceLineDrill";
 import { hasLevel, levelScope } from "../../../domain/engine/alerts";
@@ -23,15 +23,12 @@ const rowFigures = (patients: number | null, charge: number | null, average: num
   ({ businessUnit: "", specialty: "", doctor: "", diagnosis: "", serviceCode: "", service: "", patients, charge, average, overUnder });
 const PLURAL: Record<string, [string, string]> = { doc: ["doctor", "doctors"], dx: ["diagnosis", "diagnoses"], spec: ["specialty", "specialties"] };
 
-/** Drill-down: patient-level lines, or on SQL snapshot data the details of the as-of DataDate. */
+/** Drill-down: the service lines in the live app; else patient-level lines, or the details of the as-of DataDate on test snapshot data. */
 export function DrillDown() {
   const c = useData();
-  const [from, setFrom] = useState<"summary" | "lines">("summary");
   if (c.source !== "snapshot") return <PatientDrill />;
   // The service lines exist only in the live app.
-  const offer = liveSnapshots();
-  const source = offer ? <Field label="Source" float="fixed"><Segmented label="Source" value={from} onChange={(v) => setFrom(v as "summary" | "lines")} options={[["summary", "Summary tables"], ["lines", "Service lines"]]} /></Field> : null;
-  return offer && from === "lines" ? <><PageHead title="Drill-down" /><ServiceLineDrill source={source} /></> : <SnapshotDrill source={source} />;
+  return liveSnapshots() ? <><PageHead title="Drill-down" /><ServiceLineDrill /></> : <SnapshotDrill />;
 }
 
 function PatientDrill() {
@@ -158,7 +155,7 @@ const SNAP_PLURAL: Record<string, [string, string]> = { doc: ["doctor", "doctors
  * department), and for a whole doctor or specialty, whose rows carry its exact count. Otherwise adding the rows would count
  * a patient once per row, so those cells stay empty.
  */
-function SnapshotDrill({ source }: { source: ReactNode }) {
+function SnapshotDrill() {
   const c = useData();
   const f = c.drill, g = c.sel.group, opd = g === "OPD_ER", icu = g === "ICU", nights = !opd, cuts = c.perms.cuts;
   const view: ScopeField = cuts.includes(f.view) ? f.view : "spec";
@@ -191,9 +188,8 @@ function SnapshotDrill({ source }: { source: ReactNode }) {
   }, [lines, view, open, L, c.rule, min, q, cuts.join()]);
   const head = <PageHead title="Drill-down" />;
   // The switch stays when the summary tables have nothing, so the service lines can still be opened.
-  const bar = source && <div className="toolbar">{source}</div>;
-  if (c.noSource(g)) return <>{head}{bar}<NoSource /></>;
-  if (!c.rule || !c.m) return <>{head}{bar}<NoRule /></>;
+  if (c.noSource(g)) return <>{head}<NoSource /></>;
+  if (!c.rule || !c.m) return <>{head}<NoRule /></>;
   const hot = RANK[worse(c.m.status, c.m.projStatus)] > 0;
   const mine = (o: { accountId: string; buId: string; group: string }) => o.accountId === c.sel.accountId && o.buId === c.sel.buId && o.group === g;
   const acts = c.data.ops.actions.filter(mine);
@@ -219,7 +215,6 @@ function SnapshotDrill({ source }: { source: ReactNode }) {
       <Card>
         <div className="toolbar">
           <Field label="Start from" float="fixed"><Segmented label="Start from" value={view} onChange={(v) => c.setDrill({ view: v, open: {} })} options={cuts.map((k) => [k, FIELD[k]] as [ScopeField, string])} /></Field>
-          {source}
           {/* One limit covers OPD and ER together: this only narrows the rows below (the Charge card above shows the split). */}
           {opd && <Field label="Department" float="fixed"><Segmented label="Department" value={(vt || "all") as "all" | "E" | "R"} onChange={(v) => c.setDrill({ vt: v === "all" ? null : v })} options={[["all", "All"], ["E", "Outpatient"], ["R", "ER"]]} /></Field>}
           {/* The ICU limit covers ICU and CCU together, like OPD and ER: this only narrows the rows below. */}

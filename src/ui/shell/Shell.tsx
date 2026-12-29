@@ -298,10 +298,10 @@ function AsOf() {
   const bf = c.data.feed.backfill;
   // Days the data needs a word about get a dot in the calendar (the tooltip says why).
   const note = (d: string) => {
-    const n = isoToDay(d), why = [bf && n <= bf[1] ? "Backfill" : "", c.snap && !c.serviceLines && !c.snap.snapshotDays.includes(n) ? "No snapshot" : ""].filter(Boolean);
+    const n = isoToDay(d), why = [bf && n <= bf[1] ? "Backfill" : "", c.snap && !c.serviceLines && !c.linesLoading && !c.snap.snapshotDays.includes(n) ? "No snapshot" : ""].filter(Boolean);
     return why.length ? why.join(" · ") : undefined;
   };
-  const legend = [bf ? "backfilled" : "", c.snap && !c.serviceLines ? "no snapshot" : ""].filter(Boolean).join(" or ");
+  const legend = [bf ? "backfilled" : "", c.snap && !c.serviceLines && !c.linesLoading ? "no snapshot" : ""].filter(Boolean).join(" or ");
   // SQL snapshots: As of can move to another month (earlier months, or a newer one that has a snapshot). Never past the newest snapshot.
   const months = !!c.snap && !!c.newest;
   const pick = (d: string) => (months && (isoToDay(d) < 1 || isoToDay(d) > DIM) ? c.openMonth(d) : c.moveTo(isoToDay(d)));

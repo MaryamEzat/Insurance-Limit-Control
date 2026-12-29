@@ -488,9 +488,6 @@ details.more[open] summary { margin-bottom: 12px; }
 .hub-card > svg:last-child { flex: none; color: var(--ink-4); }
 @media (prefers-reduced-motion: reduce) { .hub-card { transition: none; } .hub-card:hover { transform: none; } }
 /* Limits by account and business unit: three independent limits, OPD & ER shared */
-.limit-matrix td.lim { min-width: 170px; }
-.limit-matrix .lim b { font-size: 15px; color: var(--ink-1); }
-.limit-matrix th small { display: block; font-weight: 500; color: var(--ink-4); font-size: 12px; }
 
 /* ---------- Responsive ---------- */
 @media (max-width: 1360px) { .profile-chip > div { display: none; } .profile-chip { padding-right: 4px; } }

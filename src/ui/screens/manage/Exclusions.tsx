@@ -3,6 +3,7 @@ import { liveSnapshots } from "../../../data";
 import { loadExclusions, saveExclusion, type ExclusionCode, type ExclusionGroup } from "../../../data/dataverse/exclusionsDataverse";
 import { fmtDay, isoToDay } from "../../../domain/calendar";
 import { useData } from "../../../state/AppStore";
+import { Pagination, usePagination } from "../../components/Pagination";
 import { readSheets } from "../../readSheet";
 import { Button, Card, Chip, Empty, Field, Modal, PageHead, SearchBox, Segmented, Select, TextInput } from "../../components/primitives";
 
@@ -11,7 +12,6 @@ const GROUPS: [ExclusionGroup, string][] = [["OPD_ER", "OPD & ER"], ["INP_ICU", 
 const ALL_CATEGORIES = ["Surgical procedures", "Oncology drugs", "Immunological drugs", "CT scan", "MRI", "Nuclear medicine", "Blood & blood products", "Hemodialysis", "Ventilator", "Holter", "Other"];
 const CATEGORIES: Record<ExclusionGroup, string[]> = { OPD_ER: ALL_CATEGORIES, INP_ICU: ALL_CATEGORIES };
 /** Rows on one page: the list holds thousands of codes. */
-const PAGE = 50;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 type Draft = Omit<ExclusionCode, "id"> & { id?: string };
 type State = "all" | "active" | "off";
@@ -54,7 +54,6 @@ export function Exclusions() {
   const [q, setQ] = useState("");
   const [state, setState] = useState<State>("all");
   const [group, setGroup] = useState<"all" | ExclusionGroup>("all");
-  const [page, setPage] = useState(0);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [list, setList] = useState<{ accountId: string; file: string; sheets: string[][][] | null; done: number } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -63,6 +62,11 @@ export function Exclusions() {
 
   const load = () => loadExclusions().then((r) => { setRows(r); setError(""); }, (e) => setError(message(e)));
   useEffect(() => { if (live) load(); }, [live]);
+
+  const find = q.trim().toLowerCase();
+  const all = rows || [];
+  const shown = all.filter((x) => (state === "all" || x.deactivated === (state === "off")) && (group === "all" || x.group === group) && (!find || [x.name, x.code, x.category].some((v) => v.toLowerCase().includes(find))));
+  const pg = usePagination(shown, [state, group, find].join("|"));
 
   const head = <PageHead title="Exclusions" />;
   if (!live) return <>{head}<Card><Empty title="Only in the live app">Exclusion codes are kept in Dataverse.</Empty></Card></>;
@@ -116,10 +120,6 @@ export function Exclusions() {
     try { await saveExclusion({ ...x, deactivated: !x.deactivated }); await load(); } catch (e) { setError(message(e)); }
   };
 
-  const find = q.trim().toLowerCase();
-  const all = rows || [];
-  const shown = all.filter((x) => (state === "all" || x.deactivated === (state === "off")) && (group === "all" || x.group === group) && (!find || [x.name, x.code, x.category].some((v) => v.toLowerCase().includes(find))));
-  const pages = Math.max(1, Math.ceil(shown.length / PAGE)), at = Math.min(page, pages - 1);
   const person = (id?: string) => (c.people as { id?: string; name: string }[]).find((p) => p.id === id)?.name || "—";
   const counts: [State, string, number][] = [["all", "All", all.length], ["active", "Active", all.filter((x) => !x.deactivated).length], ["off", "Deactivated", all.filter((x) => x.deactivated).length]];
   const accountOptions = accounts.map((a) => [a.id, a.name] as [string, string]);
@@ -129,17 +129,17 @@ export function Exclusions() {
       {head}
       <Card title="Exclusion codes" icon="doc" sub="Matched by code, never by words in a name. A code is deactivated, not deleted."
         actions={edit ? <><Button onClick={() => { setProblem(""); setList({ accountId: accounts[0]?.id || "", file: "", sheets: null, done: 0 }); }} disabled={!rows}>Import Excel</Button><Button kind="primary" icon="plus" onClick={() => open({ name: "", code: "", category: "", accountId: accounts[0]?.id || "", group: "OPD_ER", deactivated: false })}>Add code</Button></> : undefined}>
-        <div className="qchips">{counts.map(([k, label, n]) => <button key={k} type="button" className="qchip" aria-pressed={state === k} onClick={() => { setState(k); setPage(0); }}>{label} <b>{n}</b></button>)}</div>
+        <div className="qchips">{counts.map(([k, label, n]) => <button key={k} type="button" className="qchip" aria-pressed={state === k} onClick={() => setState(k)}>{label} <b>{n}</b></button>)}</div>
         <div className="toolbar" style={{ margin: "12px 0" }}>
-          <Field label="Limit group" float="fixed"><Segmented label="Limit group" value={group} onChange={(v) => { setGroup(v as "all" | ExclusionGroup); setPage(0); }} options={[["all", "All"], ...GROUPS]} /></Field>
-          <SearchBox value={q} onChange={(v) => { setQ(v); setPage(0); }} placeholder="Search code, name, category" />
+          <Field label="Limit group" float="fixed"><Segmented label="Limit group" value={group} onChange={(v) => setGroup(v as "all" | ExclusionGroup)} options={[["all", "All"], ...GROUPS]} /></Field>
+          <SearchBox value={q} onChange={setQ} placeholder="Search code, name, category" />
         </div>
         {error && <p className="note t-red">{error} <Button size="xs" onClick={load}>Try again</Button></p>}
         {!rows ? <Empty title={error ? "The codes could not be loaded" : "Loading…"} />
           : !shown.length ? <Empty title={all.length ? "No codes match" : "No excluded codes yet"} /> : (
             <div className="tw"><table className="dt">
               <thead><tr><th>Code</th><th>Name</th><th>Limit group</th><th>Category</th><th>Account</th><th>State</th><th>Added on</th><th>Added by</th>{edit && <th></th>}</tr></thead>
-              <tbody>{shown.slice(at * PAGE, (at + 1) * PAGE).map((x) => (
+              <tbody>{pg.rows.map((x) => (
                 <tr key={x.id}>
                   <td><b>{x.code}</b></td><td>{x.name}</td><td>{GROUPS.find(([g]) => g === x.group)![1]}</td><td>{x.category}</td><td>{c.names.account(x.accountId)}</td>
                   <td><Chip tone={x.deactivated ? "muted" : "brand"} sm>{x.deactivated ? "Deactivated" : "Active"}</Chip></td>
@@ -149,11 +149,7 @@ export function Exclusions() {
               ))}</tbody>
             </table></div>
           )}
-        {shown.length > PAGE && <div className="recon" style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "flex-end" }}>
-          <span className="note">{at * PAGE + 1}–{Math.min(shown.length, (at + 1) * PAGE)} of {shown.length}</span>
-          <Button size="sm" disabled={at === 0} onClick={() => setPage(at - 1)}>Previous</Button>
-          <Button size="sm" disabled={at >= pages - 1} onClick={() => setPage(at + 1)}>Next</Button>
-        </div>}
+        <Pagination pager={pg} />
       </Card>
       {draft && (
         <Modal title={draft.id ? "Edit exclusion code" : "Add exclusion code"} onClose={() => setDraft(null)} foot={<><Button kind="primary" disabled={saving} onClick={() => save(draft)}>{saving ? "Saving…" : draft.id ? "Save" : "Add code"}</Button></>}>

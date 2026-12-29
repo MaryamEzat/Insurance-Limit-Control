@@ -14,9 +14,11 @@ export const Ilc_servicelinesstatuscode = {
 export type Ilc_servicelinesstatuscode = keyof typeof Ilc_servicelinesstatuscode;
 
 export interface Ilc_servicelinesBase {
+  "ilc_Account@odata.bind"?: string;
   ilc_admitteddoctor?: string;
   ilc_alldiagnoses?: string;
   ilc_billinggroup?: string;
+  "ilc_BusinessUnit@odata.bind"?: string;
   ilc_companydiscountamount?: number;
   ilc_companyshare?: number;
   ilc_companytaxamount?: number;
@@ -77,6 +79,8 @@ export interface Ilc_servicelines extends Ilc_servicelinesBase {
   createdon?: string;
   createdonbehalfbyname?: string;
   createdonbehalfbyyominame: string;
+  ilc_accountname?: string;
+  ilc_businessunitname?: string;
   ilc_ispaidname?: string;
   modifiedbyname?: string;
   modifiedbyyominame: string;
@@ -91,6 +95,10 @@ export interface Ilc_servicelines extends Ilc_servicelinesBase {
   _createdby_value?: string;
   createdonbehalfby?: object;
   _createdonbehalfby_value?: string;
+  ilc_account?: object;
+  _ilc_account_value?: string;
+  ilc_businessunit?: object;
+  _ilc_businessunit_value?: string;
   modifiedby?: object;
   _modifiedby_value?: string;
   modifiedonbehalfby?: object;

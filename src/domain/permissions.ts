@@ -94,7 +94,7 @@ export function rolesFor(bus: BusinessUnit[], laterPhases = false): Role[] {
 export const roleLabel = (roleId: string) => ROLE_LABEL[roleKey(roleId)] ?? ROLE_LABEL.none;
 
 /** Tabs of the Alerts screen besides Subscriptions. Actions has its own screen. Reschedule list and Contact Center tasks return in Phase 3. */
-export type AlertTab = "alerts" | "actions" | "resched" | "tasks";
+export type AlertTab = "alerts" | "actions" | "resched" | "tasks" | "rules";
 
 export interface Perms {
   screens: ScreenId[];

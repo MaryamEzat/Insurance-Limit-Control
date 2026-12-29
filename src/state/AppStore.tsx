@@ -17,7 +17,7 @@ import { simulateExecution, type ExecutionResult } from "../domain/engine/execut
 import { dayRows, evaluate, ruleOnDay, type Evaluation } from "../domain/engine/limits";
 import { buildReadModel, ruleKey, withExtraLines, type ReadModel, type ResolvedLine, type RuleIndex, type VT } from "../domain/engine/readModel";
 import { unmappedCheck, type UnmappedCode } from "../domain/engine/mapping";
-import { buildSnapshotModel, detailValues, filterDetails, resolveDetails, snapshotDateOn, SOURCE_BU } from "../domain/engine/snapshots";
+import { buildSnapshotModel, detailValues, filterDetails, resolveDetails, serviceValue, snapshotDateOn, SOURCE_BU } from "../domain/engine/snapshots";
 import { scheduledMessages, type SummaryContent } from "../domain/engine/summaries";
 import { shortDay } from "../domain/calendar";
 import { saveTargetsIfNeeded } from "../data/dataverse/targetsDataverse";
@@ -26,7 +26,7 @@ import { historyForecast, lastMonthActual, monthSeries } from "../domain/engine/
 import type { InpatientLine } from "../domain/engine/serviceLines";
 import { loadExclusions, type ExclusionCode } from "../data/dataverse/exclusionsDataverse";
 import { lineIndex, type LineSet } from "../domain/engine/lineModel";
-import { exclude } from "../domain/engine/serviceLines";
+import { exclude, inScope, splitInpatient } from "../domain/engine/serviceLines";
 import { navigationItems, navigationTree, screenFromHash, screenHref } from "../navigation";
 import { SCREENS, permsFor, roleKey, roleLabel, rolesFor, type AlertTab, type Perms, type Role, type ScreenId } from "../domain/permissions";
 import type {
@@ -68,6 +68,8 @@ interface Data {
   lines: { set: LineSet; codes: ExclusionCode[] } | null;
   /** Why the service lines could not be read (the app then uses the SQL summary). */
   linesError: string;
+  /** The app is open and the service lines are still being read: screens that need them wait. */
+  linesLoading: boolean;
 }
 
 const blankDrill: DrillState = { view: "spec", open: {}, from: null, to: null, vt: null, q: "" };
@@ -140,17 +142,19 @@ function useAppState() {
       if (me.role === "none" && !me.testTools) return;
       // The month: on the SQL snapshots the month of the date picked in As of, else the month of the newest snapshot up to
       // today (so a new month opens once its first snapshot is loaded). The demo data sets are December 2026.
-      let latest: string | null = null;
+      let latest: string | null = null, lineUnit = "";
+      // The live app does not read the summary table (Charge Per Unique Patient): the service lines give the days and figures.
+      const live = snapSet && repos.snapshots.kind === "dataverse";
       if (snapSet) {
         const today = todayIso(), [ty, tm] = monthOfIso(today);
-        const recent = await repos.snapshots.loadSummary(new Date(Date.UTC(ty, tm - 1, 1)).toISOString().slice(0, 10), today);
+        const recent = live ? [] : await repos.snapshots.loadSummary(new Date(Date.UTC(ty, tm - 1, 1)).toISOString().slice(0, 10), today);
         if (no !== loadNo.current) return;
         latest = recent.map((r) => r.dataDate).filter((d) => d <= today).sort().pop() || null;
-        // Live app: the service lines decide the newest day (the summary is the fallback when there are no lines).
-        if (repos.snapshots.kind === "dataverse") {
-          const lineDay = await newestServiceDate(today).catch(() => null);
+        // Live app: the service lines decide the newest day.
+        if (live) {
+          const newestLine = await newestServiceDate(today).catch(() => null);
           if (no !== loadNo.current) return;
-          if (lineDay) latest = lineDay;
+          if (newestLine) { latest = newestLine.date; lineUnit = newestLine.buId; }
         }
         setNewest(latest);
         const [y, mi] = monthOfIso(wantDate.current || latest || today);
@@ -169,24 +173,24 @@ function useAppState() {
       const linesP = useLines
         ? Promise.all([loadAllLines(iso(1), iso(DIM)), loadExclusions()]).then(([set, codes]) => ({ set, codes }), (e) => { linesError = e instanceof Error ? e.message : String(e); return null; })
         : Promise.resolve(null);
-      const [refBus, people, setup, feed, ops, plans, summary, lines] = await Promise.all([
+      // The app opens without waiting for the service lines: they are added when they arrive.
+      const [refBus, people, setup, feed, ops, plans, summary] = await Promise.all([
         repos.reference.listBusinessUnits(), repos.reference.listPeople(),
         repos.setup.load(), repos.feed.loadMonth(), repos.operations.load(), repos.planning.loadPlans(),
-        snapSet ? repos.snapshots.loadSummary(iso(1), iso(DIM)) : Promise.resolve([] as SnapshotSummaryRow[]),
-        linesP,
+        snapSet && !live ? repos.snapshots.loadSummary(iso(1), iso(DIM)) : Promise.resolve([] as SnapshotSummaryRow[]),
       ]);
       if (no !== loadNo.current) return;
       // SQL snapshots: the business units are the ones the rows carry (their Business Unit lookup). Rows with no unit (older loads) have only
       // the pseudo unit "All hospitals", which is also the units added together; it is picked in the filter bar, not evaluated twice.
       const known = new Map(refBus.map((b) => [b.id, b] as const));
-      const unitIds = [...new Set(summary.map((s) => s.buId || "").filter(Boolean))];
+      const unitIds = [...new Set(summary.map((s) => s.buId || "").concat(lineUnit).filter(Boolean))];
       const bus = snapSet ? (unitIds.length ? unitIds.map((id) => known.get(id) || { id, name: "Business unit " + id.slice(0, 8), active: true }) : [SOURCE_BU]) : refBus;
       detailCache.current = new Map();
       setDetailRows(null);
       if (snapSet) {
         // Service lines: the newest line day in this month, else the whole month (an earlier month). Else the summary days.
         const lineDay = latest ? isoToDay(latest) : 0;
-        const days = lines ? [lineDay >= 1 && lineDay <= DIM ? lineDay : DIM] : summary.map((r) => isoToDay(r.dataDate)).filter((d) => d >= 1 && d <= DIM);
+        const days = useLines ? [lineDay >= 1 && lineDay <= DIM ? lineDay : DIM] : summary.map((r) => isoToDay(r.dataDate)).filter((d) => d >= 1 && d <= DIM);
         const last = days.length ? Math.max(...days) : 1, want = wantDate.current ? isoToDay(wantDate.current) : null;
         setAsof(want ? Math.max(1, Math.min(days.length ? last : DIM, want)) : last);
         wantDate.current = null;
@@ -194,7 +198,18 @@ function useAppState() {
       needsDefault.current = true;
       setProspects({});
       setWhatIf({ rows: {}, extra: sc.portfolioExtras.map((x) => ({ ...x })) });
-      setData({ repos, live: repos.live || { setup: false, operations: false }, bus, units: refBus, people, setup, initialSetup: setup, feed, snap: snapSet ? { summary, kind: repos.snapshots.kind } : null, ops, plans, lines, linesError });
+      setData({ repos, live: repos.live || { setup: false, operations: false }, bus, units: refBus, people, setup, initialSetup: setup, feed, snap: snapSet ? { summary, kind: repos.snapshots.kind } : null, ops, plans, lines: null, linesError: "", linesLoading: useLines });
+      if (useLines) void linesP.then((lines) => {
+        if (no !== loadNo.current) return;
+        // The hospitals the lines carry, added to the business units of the filter.
+        const ids = [...new Set(lines ? lines.set.opd.concat(lines.set.inp).map((l) => l.bu || "").filter(Boolean) : [])];
+        setData((cur) => {
+          if (!cur) return cur;
+          const have = new Set(cur.bus.map((b) => b.id));
+          const more = ids.filter((id) => !have.has(id)).map((id) => known.get(id) || { id, name: "Business unit " + id.slice(0, 8), active: true });
+          return { ...cur, bus: more.length ? cur.bus.filter((b) => b.id !== SOURCE_BU.id).concat(more) : cur.bus, lines, linesError, linesLoading: false };
+        });
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -215,7 +230,7 @@ function useAppState() {
     if (!data) return false;
     let n = 0;
     data.setup.accounts.filter((a) => a.active).forEach((a) => data.bus.filter((b) => b.active).forEach((b) => LIMIT_GROUPS.forEach((g) => {
-      if (!(snapMode && GROUP_UNIT[g] === "night") && ruleOnDay(data.setup, a.id, b.id, g, asof)) n++;
+      if (!(snapMode && !data.lines && GROUP_UNIT[g] === "night") && ruleOnDay(data.setup, a.id, b.id, g, asof)) n++;
     })));
     return n <= 1;
   }, [data, asof, snapMode]);
@@ -283,7 +298,25 @@ function useAppState() {
     return m;
   }, [base, execs, data?.setup.accounts, data?.setup.buMappings]);
 
-  const indexOf = useCallback((k: string) => merged.get(k) || base?.idx.get(k), [merged, base]);
+  // Live app: every limit is worked out from the service lines (the account's exclusions applied), built once per limit.
+  const lineIndexOf = useMemo(() => {
+    const L = data?.lines;
+    if (!L) return null;
+    const built = new Map<string, RuleIndex>();
+    return (k: string) => {
+      let x = built.get(k);
+      if (!x) {
+        const [accountId, buId, group] = k.split("|") as [string, string, LimitGroup];
+        const codesOf = (g: "OPD_ER" | "INP_ICU") => new Set(L.codes.filter((q) => !q.deactivated && q.accountId === accountId && q.group === g).map((q) => q.code.toLowerCase()));
+        x = lineIndex({ opd: exclude(inScope(L.set.opd, accountId, buId), codesOf("OPD_ER")), inp: exclude(inScope(L.set.inp, accountId, buId), codesOf("INP_ICU")) }, accountId, buId, group);
+        built.set(k, x);
+      }
+      return x;
+    };
+  }, [data?.lines]);
+  const indexOf = useCallback((k: string): RuleIndex | undefined => (lineIndexOf ? lineIndexOf(k) : merged.get(k) || base?.idx.get(k)), [lineIndexOf, merged, base]);
+  /** A scope as the lines know it: the doctor and the service by name. */
+  const byName = (scope: Scope): Scope => Object.fromEntries(Object.entries(scope).map(([k, v]) => [k, v && (k === "doc" || k === "svc") ? valName(v) : v]));
 
   /* ---------- Default selection: Default view group, first Over limit rule (within the user's BU) ---------- */
   useEffect(() => {
@@ -305,7 +338,7 @@ function useAppState() {
   /* ---------- Saved targets: once a session, in the background, after the Dataverse data is loaded (the screen never waits) ---------- */
   const targetsSaved = useRef(false);
   useEffect(() => {
-    if (!data || targetsSaved.current || data.snap?.kind !== "dataverse" || needsDefault.current) return;
+    if (!data || data.linesLoading || targetsSaved.current || data.snap?.kind !== "dataverse" || needsDefault.current) return;
     targetsSaved.current = true;
     void saveTargetsIfNeeded(data.setup, sel.accountId, sel.buId);
   }, [data, sel.accountId, sel.buId]);
@@ -322,8 +355,8 @@ function useAppState() {
     const L = data?.lines;
     if (!L) return null;
     const codesOf = (g: "OPD_ER" | "INP_ICU") => new Set(L.codes.filter((q) => !q.deactivated && q.accountId === sel.accountId && q.group === g).map((q) => q.code.toLowerCase()));
-    return { opd: exclude(L.set.opd, codesOf("OPD_ER")), inp: exclude(L.set.inp, codesOf("INP_ICU")) };
-  }, [data?.lines, sel.accountId]);
+    return { opd: exclude(inScope(L.set.opd, sel.accountId, sel.buId), codesOf("OPD_ER")), inp: exclude(inScope(L.set.inp, sel.accountId, sel.buId), codesOf("INP_ICU")) };
+  }, [data?.lines, sel.accountId, sel.buId]);
   const lineX = useMemo(() => (lineSet ? lineIndex(lineSet, sel.accountId, sel.buId, sel.group) : null), [lineSet, sel.accountId, sel.buId, sel.group]);
   const x = lineX || indexOf(key);
 
@@ -349,8 +382,8 @@ function useAppState() {
     if (!L || !pastMonths?.months.length) return [];
     const g = sel.group, cg = g === "OPD_ER" ? "OPD_ER" : "INP_ICU";
     const codes = new Set(L.codes.filter((q) => !q.deactivated && q.accountId === sel.accountId && q.group === cg).map((q) => q.code.toLowerCase()));
-    return pastMonths.months.map((h) => monthSeries(h.name, h.from, g === "OPD_ER" ? h.opd : h.inp, g, codes));
-  }, [data?.lines, pastMonths, sel.group, sel.accountId]);
+    return pastMonths.months.map((h) => monthSeries(h.name, h.from, inScope(g === "OPD_ER" ? h.opd : h.inp, sel.accountId, sel.buId), g, codes));
+  }, [data?.lines, pastMonths, sel.group, sel.accountId, sel.buId]);
   const fm = data?.setup.general.forecastMethod || "trailing7";
   const m: Evaluation | null = useMemo(() => (rule ? evaluate(x, rule, asof, fm) : null), [x, rule, asof, fm]);
   /** Month-end forecast from the last 3 months (service lines only). */
@@ -373,7 +406,8 @@ function useAppState() {
   const openAlerts = alertsInScope.filter((a) => !data?.ops.acks[a.id]).length;
 
   /* ---------- Snapshot details for the as-of day (latest DataDate on or before it), read on demand ---------- */
-  const detailDate = snapModel ? snapshotDateOn(snapModel.info, asof) : null;
+  // Live app: the details of the As-of day (they give the doctor numbers of the alerts).
+  const detailDate = !snapModel ? null : data?.snap?.kind === "dataverse" ? iso(asof) : snapshotDateOn(snapModel.info, asof);
   useEffect(() => {
     if (!data?.snap || !detailDate) { setDetailRows(null); setDetailState({ loading: false, error: null }); return; }
     const hit = detailCache.current.get(detailDate);
@@ -419,11 +453,33 @@ function useAppState() {
   }, [data?.feed, data?.snap, detailRows, asof]);
   const unmapped = useMemo(() => (data ? checkUnmapped(data.setup) : { hits: [], codes: [] }), [checkUnmapped, mappingSig]);
 
+  // Service lines: a service is kept by its id; this gives the id its name on the screen.
+  useMemo(() => {
+    if (data?.lines) registerValueNames(data.lines.set.opd.concat(data.lines.set.inp).filter((l) => l.svcId).map((l) => [serviceValue(l.svcId!), l.svc] as [string, string]));
+  }, [data?.lines]);
+  /** The alert flow finds a doctor by the doctor number, which the service lines do not have: it is matched by name from the details. "" when unknown. */
+  const doctorKeys = useMemo(() => new Map([...(details?.names || [])].filter(([v]) => v.startsWith("DR-")).map(([v, n]) => [n.trim().toLowerCase(), v] as const)), [details]);
+  const doctorKeyOf = (name: string) => doctorKeys.get(name.trim().toLowerCase()) || "";
+
+  /** Scope values from the service lines of the month up to the as-of day (excluded services not listed). */
+  const lineValues = (L: NonNullable<Data["lines"]>, k: ScopeField, filter: Scope, where?: { accountId: string; group: LimitGroup }): string[] => {
+    const accountId = where && where.accountId !== "All" ? where.accountId : sel.accountId, group = where?.group || sel.group;
+    const codeGroup = group === "OPD_ER" ? "OPD_ER" : "INP_ICU", to = iso(asof);
+    const codes = new Set(L.codes.filter((q) => !q.deactivated && q.accountId === accountId && q.group === codeGroup).map((q) => q.code.toLowerCase()));
+    const all = exclude(inScope(group === "OPD_ER" ? L.set.opd : L.set.inp, accountId, sel.buId), codes).filter((l) => l.at.slice(0, 10) <= to);
+    const lines = group === "OPD_ER" ? all : splitInpatient(all)[group].lines;
+    const of = (l: (typeof lines)[number], f: ScopeField) => (f === "spec" ? l.spec : f === "doc" ? l.doc : f === "svc" && l.svcId ? serviceValue(l.svcId) : "");
+    // A doctor picked as a doctor number is matched by name.
+    const wanted = Object.entries(filter).filter(([, v]) => !!v).map(([f, v]) => [f as ScopeField, f === "doc" ? valName(v!) : v!] as const);
+    return [...new Set(lines.filter((l) => !l.excluded && wanted.every(([f, v]) => of(l, f) === v)).map((l) => of(l, k)))].filter(Boolean).sort((a, b) => valName(a).localeCompare(valName(b)));
+  };
+
   /**
-   * Values offered for a scope field (specialty, doctor, diagnosis, service): from the patient-level lines, or on
-   * snapshot data from the details of the as-of date. `where` limits them to one account and limit group.
+   * Values offered for a scope field (specialty, doctor, diagnosis, service): from the service lines in the live app,
+   * from the details of the as-of date on test snapshot data, else from the patient-level lines. `where` limits them to one account and limit group.
    */
   const scopeOptions = (k: ScopeField, filter: Scope = {}, where?: { accountId: string; group: LimitGroup }): string[] => {
+    if (data?.lines) return lineValues(data.lines, k, filter, where);
     if (snapMode) return detailValues(filterDetails((details?.lines || []).filter((l) => !where || (l.accountId === where.accountId && l.group === where.group)), filter), k);
     const xs = where ? [base?.idx.get(ruleKey(where.accountId, sel.buId, where.group))] : [...(base?.idx.values() || [])];
     return [...new Set(xs.flatMap((x) => (x ? x.lines : [])).filter((l) => Object.entries(filter).every(([fk, fv]) => !fv || fieldValue(l, fk as ScopeField) === fv)).map((l) => fieldValue(l, k)))].filter(Boolean).sort();
@@ -442,7 +498,7 @@ function useAppState() {
     return (data.snap ? [SOURCE_BU] : []).concat(data.bus.filter((b) => b.id !== SOURCE_BU.id), data.units.filter((u) => !have.has(u.id))).filter((b) => b.active);
   }, [data?.bus, data?.units, data?.snap]);
   /** SQL snapshots: a unit chosen in the filter bar that has no snapshot rows has no figures (yet). */
-  const noUnitData = (buId: string) => snapMode && buId !== "All" && buId !== SOURCE_BU.id && !snapModel?.info.buIds.includes(buId);
+  const noUnitData = (buId: string) => snapMode && buId !== "All" && buId !== SOURCE_BU.id && !(data?.lines ? data.lines.set.opd.some((l) => l.bu === buId) || data.lines.set.inp.some((l) => l.bu === buId) : data?.linesLoading || snapModel?.info.buIds.includes(buId));
 
   const scheduled = useMemo(() => {
     // Live: the summaries are sent by a flow that does not exist yet, so nothing is simulated here.
@@ -650,7 +706,19 @@ function useAppState() {
     try { return await fn(); } catch (e) { say(`${doing} failed: ${e instanceof Error ? e.message : String(e)}`); return undefined; }
   };
 
-  const ack = async (a: Alert) => {
+  /** A write made by a screen's own service, with its Activity log rows. Admin only. */
+  const writeAndLog = async (doing: string, write: () => Promise<{ changes: LogChange[]; message: string }>) => {
+    if (!data || !perms.editSetup) return false;
+    return !!(await attempt(doing, async () => {
+      const done = await write();
+      await logActivity(data, done.changes);
+      await reloadOps(data);
+      say(done.message);
+      return true;
+    }));
+  };
+
+  const ack = async (a: Pick<Alert, "id">) => {
     if (!data || !perms.ack) return;
     if (data.ops.acks[a.id]) return;
     await attempt("Acknowledge", async () => {
@@ -665,7 +733,7 @@ function useAppState() {
     const r = ruleOnDay(data.setup, a.accountId, a.buId, a.group, d);
     if (!r) return null;
     const xx = indexOf(ruleKey(a.accountId, a.buId, a.group));
-    if (Object.values(a.scope).some(Boolean)) return level(xx, a.scope, d, r, 1).avg;
+    if (Object.values(a.scope).some(Boolean)) return level(xx, data.lines ? byName(a.scope) : a.scope, d, r, 1).avg;
     return evaluate(xx, r, d, data.setup.general.forecastMethod).avg;
   };
   const addAction = async (a: Omit<Action, "id" | "status" | "note" | "createdDay" | "before" | "history">) => {
@@ -823,13 +891,18 @@ function useAppState() {
   const [refreshing, setRefreshing] = useState(false);
   const refreshNow = async () => {
     if (!data || !perms.editSetup || !data.live.operations || !data.repos.operations.refreshNow || refreshing) return;
+    // Live app: today's figures and alerts come from the service lines.
+    const L = data.lines;
+    if (data.snap?.kind === "dataverse" && !L) { say(data.linesLoading ? "The service lines are still loading. Press Refresh now again in a moment." : "The service lines could not be read, so nothing was refreshed."); return; }
     setRefreshing(true);
     await attempt("Refresh now", async () => {
       const now = new Date().toISOString(), daily: DailyResult[] = [];
+      // The lines carry names: a doctor kept by number and a service kept by id are matched by their names.
+      const setup = !L ? data.setup : { ...data.setup, subscriptions: data.setup.subscriptions.map((s) => ({ ...s, scope: byName(s.scope || {}) })) };
       data.setup.accounts.filter((a) => a.active).forEach((a) => data.bus.filter((b) => b.active).forEach((b) => LIMIT_GROUPS.forEach((g) => {
         const r = ruleOnDay(data.setup, a.id, b.id, g, asof);
         // A group the data has no source for (INP and ICU while no snapshot of the month has patient-nights) has nothing to store.
-        if (!r || (snapMode && GROUP_UNIT[g] === "night" && !snapModel?.info.nightRowsBy[g])) return;
+        if (!r || (!L && snapMode && GROUP_UNIT[g] === "night" && !snapModel?.info.nightRowsBy[g])) return;
         const x = indexOf(ruleKey(a.id, b.id, g)), e = evaluate(x, r, asof, data.setup.general.forecastMethod);
         daily.push({
           ruleId: r.id, date: iso(asof), lastRefresh: now, count: e.N, charge: e.C, limit: r.limit, average: e.avg, headroom: e.headroom, used: e.util, loss: e.loss,
@@ -838,7 +911,7 @@ function useAppState() {
         });
       })));
       const stored = new Set(daily.map((d) => d.ruleId));
-      const raised = operationalAlerts(data.setup, data.bus, indexOf, asof).concat(subscriptionAlerts(data.setup, data.bus, indexOf, asof, valName)).filter((a) => a.day === asof && stored.has(a.ruleId));
+      const raised = operationalAlerts(setup, data.bus, indexOf, asof).concat(subscriptionAlerts(setup, data.bus, indexOf, asof, valName)).filter((a) => a.day === asof && stored.has(a.ruleId));
       const out = await data.repos.operations.refreshNow!(daily, raised.map((a) => ({ ruleId: a.ruleId, day: a.day, type: a.type, trigger: a.trigger, subscriptionId: a.subscriptionId })));
       await reloadOps(data);
       say(`Refreshed ${fmtISO(iso(asof))}: ${out.daily} daily results, ${out.alertsCreated} new alerts${out.alertsExisting ? ` (${out.alertsExisting} already stored)` : ""}.`);
@@ -881,6 +954,7 @@ function useAppState() {
   /* ---------- Month close (Phase 2, feature 50) ---------- */
   const closeMonth = async () => {
     if (!data || !perms.closeMonth) return;
+    if (data.snap?.kind === "dataverse" && !data.lines) { say("The service lines are not loaded yet, so the month was not closed."); return; }
     const rows: MonthCloseSnapshot["rows"] = [];
     data.setup.accounts.forEach((a) => data.bus.forEach((b) => LIMIT_GROUPS.forEach((g) => {
       const r = ruleOnDay(data.setup, a.id, b.id, g, asof);
@@ -907,7 +981,7 @@ function useAppState() {
     /** How the role was decided: Insurance Limit Control roles found on the Dataverse user, and whether they could be read. */
     auth: { dataverseRoles: user?.dataverseRoles || [], roleCheck: user?.roleCheck || { ok: true, reason: "" } },
     /** Live app: the month's service lines (raw, before exclusions) and the exclusion codes, read once. */
-    serviceLines: data?.lines ?? null, linesError: data?.linesError || "",
+    serviceLines: data?.lines ?? null, linesError: data?.linesError || "", linesLoading: !!data?.linesLoading,
     histProj, lastMonth, historyState: { loading: !!pastMonths?.loading, error: pastMonths?.error || "", months: pastMonths?.months.map((h) => h.name) || [] },
     sel, select, ov, setOv, asof, moveTo, openMonth, newest, maxDay, screen, go, entry, fields, backLabel,
     /** Push a deeper view of the current screen (drill level, detail page, Setup section). Back returns to the view before it. */
@@ -930,11 +1004,11 @@ function useAppState() {
     snap: snapModel?.info || null, snapKind: data?.snap?.kind || null,
     /** Snapshot details of the selected rule for the as-of day (`all`: every account and group). */
     detail: { date: detailRows?.date || null, wanted: detailDate, loading: detailState.loading, error: detailState.error, retry: () => { detailAhead.current = null; setDetailTry((n) => n + 1); }, lines: detailLines, all: details?.lines || [], duplicates: details?.duplicates || 0 },
-    checkUnmapped, scopeOptions, buChoices, noUnitData,
+    checkUnmapped, scopeOptions, doctorKeyOf, buChoices, noUnitData,
     key, rule, x, m, indexOf, alerts, alertsInScope, isOpen, openAlerts, activity, summaries: scheduled.contents, tasks, unmapped, execs, prospects,
     toast, say, actionDraft, setActionDraft, subscriptionDraft, setSubscriptionDraft,
     pending, sending, queueAction, removePending, clearPending, sendAllActions,
-    ack, addAction, updateAction, saveFlex, taskDone, requestNextMonth, setNextMonthStatus, whatIf, setWhatIf, saveSetup, recordDuplicate, avgAt,
+    ack, addAction, updateAction, saveFlex, taskDone, requestNextMonth, setNextMonthStatus, whatIf, setWhatIf, saveSetup, writeAndLog, recordDuplicate, avgAt,
     /** True when Setup and Operations are the real Dataverse tables (SQL snapshots data set inside the Power Apps host). */
     live: !!data?.live.setup,
     /** Today as a day of the monitored month. Live: the real date (the as-of day is the last snapshot, so it can be earlier). Mock: the as-of day. */

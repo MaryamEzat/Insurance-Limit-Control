@@ -231,7 +231,7 @@ export interface PlanningAssumptions {
 }
 
 export type ActivityEvent =
-  | "Rule changed" | "Setting changed" | "Subscription added" | "Subscription changed" | "Subscription removed"
+  | "Rule changed" | "Setting changed" | "Subscription added" | "Subscription changed" | "Subscription removed" | "Scenario rule added" | "Scenario rule changed"
   | "Alert raised" | "Alert acknowledged" | "Action created" | "Action status changed" | "Action reassigned" | "Message sent";
 
 /** One Activity log row (read only for everyone). Setup changes keep the old and the new value. */
@@ -588,6 +588,15 @@ export interface DailyResult {
   busyDay: boolean;
 }
 
+export interface RuleAlert {
+  id: string;
+  direction: "above" | "below";
+  ruleName: string;
+  /** Day of the month. */
+  day: number;
+  trigger: string;
+}
+
 export interface Operations {
   acks: Record<string, Acknowledgement>;
   /**
@@ -595,6 +604,8 @@ export interface Operations {
    * then exactly these rows. Absent on mock data, where the alerts are derived from the figures.
    */
   alerts?: Alert[];
+  /** Alerts raised by scenario rules (flow "ILC - Run scenario rules"). Kept apart from the limit alerts: they have no limit rule. */
+  ruleAlerts?: RuleAlert[];
   /** Daily results read from Dataverse (absent on mock data). */
   daily?: DailyResult[];
   actions: Action[];

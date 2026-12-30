@@ -61,27 +61,6 @@ export const dataSourcesInfo = {
     "dataSourceType": "Dataverse",
     "apis": {}
   },
-  "ilc_chargeperpatients": {
-    "tableId": "",
-    "version": "",
-    "primaryKey": "ilc_chargeperpatientid",
-    "dataSourceType": "Dataverse",
-    "apis": {}
-  },
-  "ilc_chargeperuniquepatientdetailses": {
-    "tableId": "",
-    "version": "",
-    "primaryKey": "ilc_chargeperuniquepatientdetailsid",
-    "dataSourceType": "Dataverse",
-    "apis": {}
-  },
-  "ilc_chargeperuniquepatients": {
-    "tableId": "",
-    "version": "",
-    "primaryKey": "ilc_chargeperuniquepatientid",
-    "dataSourceType": "Dataverse",
-    "apis": {}
-  },
   "ilc_dailystatuses": {
     "tableId": "",
     "version": "",

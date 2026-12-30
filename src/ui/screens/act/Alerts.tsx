@@ -29,7 +29,7 @@ const CHIP_ORDER: AlertType[] = ["overLimit", "warning", "expectedOverLimit", "e
 function useScopeToggle(key: string) {
   const c = useData();
   const [all, setAll] = useViewState(key, true);
-  const mine = (o: { accountId: string; buId: string; group: string }) => o.accountId === c.sel.accountId && o.buId === c.sel.buId && o.group === c.sel.group;
+  const mine = (o: { accountId: string; buId: string; group: string }) => o.accountId === c.sel.accountId && (o.buId === c.sel.buId || o.buId === "All") && o.group === c.sel.group;
   const toggle = (
     <div className="seg" role="group" aria-label="Scope">
       <button type="button" aria-pressed={!all} onClick={() => setAll(false)}>This selection</button>
@@ -49,12 +49,13 @@ export function Alerts() {
   // Scenario rules live in Dataverse only, and are seen by everyone who sees the alerts.
   const hasRules = c.live && c.perms.tabs.includes("alerts");
   const tab: AlertTab = c.perms.tabs.includes(c.alertTab) || (c.alertTab === "rules" && hasRules) ? c.alertTab : c.perms.tabs[0];
-  const openRuleAlerts = (c.data.ops.ruleAlerts || []).filter((a) => a.day <= c.asof && !c.data.ops.acks[a.id]).length;
   const { all, mine, toggle } = useScopeToggle("all1");
   const [alertId] = useViewState<string | null>("alertId", null);
   const detail = !subsTab && alertId ? c.alerts.find((a) => a.id === alertId) : undefined;
   if (detail) return <AlertDetail a={detail} />;
-  const tabs: { id: AlertTab | "subscriptions"; label: string; n?: number }[] = c.perms.tabs.map((t) => ({ id: t, label: t === "alerts" ? "Alerts" : TAB_NAME[t], n: t === "alerts" ? c.openAlerts + openRuleAlerts : t === "tasks" ? c.tasks.filter((x) => x.status === "Open").length : undefined }));
+  const ruleDetail = !subsTab && alertId ? (c.data.ops.ruleAlerts || []).find((a) => a.id === alertId) : undefined;
+  if (ruleDetail) return <RuleAlertDetail a={ruleDetail} />;
+  const tabs: { id: AlertTab | "subscriptions"; label: string; n?: number }[] = c.perms.tabs.map((t) => ({ id: t, label: t === "alerts" ? "Alerts" : TAB_NAME[t], n: t === "alerts" ? c.openAlerts : t === "tasks" ? c.tasks.filter((x) => x.status === "Open").length : undefined }));
   if (c.perms.editSetup) tabs.push({ id: "subscriptions", label: "Subscriptions", n: c.data.setup.subscriptions.filter((s) => s.active).length });
   if (hasRules) tabs.push({ id: "rules", label: TAB_NAME.rules });
   const current = subsTab ? "subscriptions" : tab;
@@ -128,7 +129,7 @@ function AlertsTab({ all, toggle, mine, list }: { all: boolean; toggle: React.Re
           )}
         </div>
       </div>
-      {!rows.length ? <Empty title={type === "open" ? "No open alerts" : "No alerts match"} icon="bell">{type === "open" ? "Every alert in this view has been acknowledged." : `No alerts for this filter up to ${fmtDay(c.asof)}.`}</Empty> : (
+      {!rows.length ? <Empty title={type === "open" && !q ? "No open alerts" : "No alerts match"} icon="bell">{q ? "Nothing matches your search. Clear it or try another word." : type === "open" && scoped.length + ruleScoped.length > 0 ? "Every alert in this view has been acknowledged." : `No alerts for this filter up to ${fmtDay(c.asof)}.`}</Empty> : (
         <>
           <div className="tw"><table className="dt" data-alerts><thead><tr><th>Alert</th><th>Date</th><th>Type</th><th>Where</th><th>Trigger</th><th>Acknowledge</th><th></th></tr></thead>
             <tbody>{pg.rows.map((row) => {
@@ -136,7 +137,7 @@ function AlertsTab({ all, toggle, mine, list }: { all: boolean; toggle: React.Re
                 const r = row.rule, done = c.data.ops.acks[r.id];
                 return (
                   <tr key={r.id} data-alert={r.id}>
-                    <td className="code">{r.id}</td><td className="nw">{shortDay(r.day)}</td>
+                    <td className="code"><button type="button" className="link code" aria-label={"Open alert " + r.id} onClick={() => c.deepen("Alerts", true).set("alertId", r.id)}>{r.id}</button></td><td className="nw">{shortDay(r.day)}</td>
                     <td><Chip tone={r.direction === "above" ? "warn" : "info"} sm>{RULE_LABEL[r.direction]}</Chip><span className="sub">Scenario rule</span></td>
                     <td>{GROUP_LABEL.OPD_ER}<b style={{ display: "block" }}>{r.ruleName}</b></td>
                     <td style={{ maxWidth: 360 }}>{r.trigger}</td>
@@ -241,6 +242,25 @@ function TasksTab() {
  * One alert: what was raised and why, whether it is actual (month to date) or expected (forecast),
  * who received it through Alert subscriptions, acknowledgement and the actions taken on it.
  */
+function RuleAlertDetail({ a }: { a: RuleAlert }) {
+  const c = useData(), k = c.data.ops.acks[a.id];
+  return (
+    <>
+      <PageHead eyebrow="Alerts" title={`${RULE_LABEL[a.direction]} · ${a.id}`} sub={`${GROUP_LABEL.OPD_ER} · ${a.ruleName}. Raised on ${fmtDay(a.day)}.`}>
+        {!k && c.perms.ack && <Button kind="primary" icon="check" onClick={() => c.ack(a)}>Acknowledge</Button>}
+      </PageHead>
+      <Card title="What happened" icon="alert" sub="Raised by a scenario rule">
+        <dl className="list-kv" data-alert-detail>
+          <dt>Type</dt><dd><Chip tone={a.direction === "above" ? "warn" : "info"}>{RULE_LABEL[a.direction]}</Chip></dd>
+          <dt>Scenario rule</dt><dd>{a.ruleName}</dd>
+          <dt>Trigger</dt><dd>{a.trigger}</dd>
+          <dt>Acknowledge</dt><dd>{k ? <span className="ack-done">✓ {k.by} · {shortDay(k.day)}</span> : <Chip tone="info" sm>Open</Chip>}</dd>
+        </dl>
+      </Card>
+    </>
+  );
+}
+
 function AlertDetail({ a }: { a: Alert }) {
   const c = useData(), subs = subscriptionsFor(c.data.setup.subscriptions, a);
   const k = c.data.ops.acks[a.id], exp = isExpected(a.type);
@@ -261,7 +281,7 @@ function AlertDetail({ a }: { a: Alert }) {
             <dt>Basis</dt><dd>{exp ? "Expected · forecast of month-end. Nothing has happened yet." : a.scope ? "Actual · level alert on month-to-date figures" : "Actual · month to date"}</dd>
             <dt>Where</dt><dd>{where}{a.scope && <span className="sub">{pathText(a.scope, valName)}</span>}</dd>
             <dt>Trigger</dt><dd>{a.trigger}</dd>
-            <dt>Used %</dt><dd>{pct(a.util)}</dd>
+            <dt>{a.scope ? "Used % of the whole limit" : "Used %"}</dt><dd>{pct(a.util)}</dd>
             {exp && <><dt>Forecast used %</dt><dd>{pct(a.projUtil)}</dd></>}
             <dt>Limit rule</dt><dd>{rule ? `${rule.id} · SAR ${avg(rule.limit)} ${GROUP_UNIT[rule.group] === "night" ? "per patient-night" : "per unique patient"}` : a.ruleId}</dd>
             <dt>Acknowledge</dt><dd>{k ? <span className="ack-done">✓ {k.by} · {shortDay(k.day)}</span> : <Chip tone="info" sm>Open</Chip>}</dd>

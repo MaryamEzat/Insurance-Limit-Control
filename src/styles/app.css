@@ -968,3 +968,10 @@ table.dt[data-subscriptions] tbody tr { height: 60px; }
   .chip { max-width: 100%; height: auto; min-height: 22px; padding-block: 2px; white-space: normal; line-height: 14px; }
   table.dt[data-cols="4"] .chip > svg { display: none; }
 }
+
+.toast.bad { border-color: var(--bad); }
+.toast.bad svg { color: var(--bad); }
+/* The row buttons stay visible when the table scrolls sideways. */
+.tw.sticky-last table.dt tr > :last-child { position: sticky; right: 0; z-index: 1; box-shadow: -1px 0 0 var(--line-2); }
+.tw.sticky-last table.dt thead th:last-child { z-index: 3; }
+.tw.sticky-foot.sticky-last table.dt tfoot td:last-child { z-index: 3; }

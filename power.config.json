@@ -19,16 +19,6 @@
           "logicalName": "businessunit",
           "isHidden": false
         },
-        "chargeperuniquepatients": {
-          "entitySetName": "ilc_chargeperuniquepatients",
-          "logicalName": "ilc_chargeperuniquepatient",
-          "isHidden": false
-        },
-        "chargeperuniquepatientdetailses": {
-          "entitySetName": "ilc_chargeperuniquepatientdetailses",
-          "logicalName": "ilc_chargeperuniquepatientdetails",
-          "isHidden": false
-        },
         "users": {
           "entitySetName": "systemusers",
           "logicalName": "systemuser"
@@ -85,11 +75,6 @@
         "alertsubscriptions": {
           "entitySetName": "ilc_alertsubscriptions",
           "logicalName": "ilc_alertsubscription"
-        },
-        "chargeperpatients": {
-          "entitySetName": "ilc_chargeperpatients",
-          "logicalName": "ilc_chargeperpatient",
-          "isHidden": false
         },
         "servicelines": {
           "entitySetName": "ilc_servicelines",

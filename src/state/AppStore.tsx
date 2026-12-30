@@ -86,6 +86,9 @@ function useAppState() {
   /** Test tools switch: show the screens hidden in Phase 1. */
   const [laterPhases, setLaterPhases] = useState(false);
   const needsDefault = useRef(true);
+  /** Set while another month is opened: the account, unit and department stay as chosen. */
+  const keepSel = useRef<Selection | null>(null);
+  const freshCodes = useRef<ExclusionCode[] | null>(null);
   const [sel, setSel] = useState<Selection>(scenario.sel);
   const [ov, setOv] = useState<{ accountId: string; buId: string; group: LimitGroup | "All" }>({ accountId: "All", buId: "All", group: "All" });
   const [asof, setAsof] = useState(scenario.startDay);
@@ -170,6 +173,7 @@ function useAppState() {
       // The service lines of the whole month, read once: moving between days, groups and screens then needs no new read.
       const useLines = snapSet && repos.snapshots.kind === "dataverse";
       let linesError = "";
+      freshCodes.current = null;
       const linesP = useLines
         ? Promise.all([loadAllLines(iso(1), iso(DIM)), loadExclusions()]).then(([set, codes]) => ({ set, codes }), (e) => { linesError = e instanceof Error ? e.message : String(e); return null; })
         : Promise.resolve(null);
@@ -203,6 +207,8 @@ function useAppState() {
         if (no !== loadNo.current) return;
         // The hospitals the lines carry, added to the business units of the filter.
         const ids = [...new Set(lines ? lines.set.opd.concat(lines.set.inp).map((l) => l.bu || "").filter(Boolean) : [])];
+        // Codes changed while the lines were still loading win over the ones read with them.
+        if (lines && freshCodes.current) lines = { ...lines, codes: freshCodes.current };
         setData((cur) => {
           if (!cur) return cur;
           const have = new Set(cur.bus.map((b) => b.id));
@@ -322,6 +328,7 @@ function useAppState() {
   useEffect(() => {
     if (!data || !base || !needsDefault.current) return;
     needsDefault.current = false;
+    if (keepSel.current) { setSel(keepSel.current); keepSel.current = null; return; }
     const g = data.setup.general.defaultGroup, fm0 = data.setup.general.forecastMethod;
     const combos = data.setup.accounts.filter((a) => a.active).flatMap((a) => data.bus.filter((b) => b.active && (!role.buId || b.id === role.buId)).map((b) => [a.id, b.id] as const));
     const withRule = combos.filter(([a, b]) => ruleOnDay(data.setup, a, b, g, asof));
@@ -403,7 +410,9 @@ function useAppState() {
   /** Alerts within the user's scope (an OPD Coordinator sees their own BU). */
   const alertsInScope = useMemo(() => alerts.filter((a) => !role.buId || role.buId === a.buId), [alerts, role.buId]);
   /** THE open-alert count: bell, menu badge, Overview button and Alerts tab all show this one number. */
-  const openAlerts = alertsInScope.filter((a) => !data?.ops.acks[a.id]).length;
+  // Scenario rule alerts have no business unit, so every user who sees alerts sees them.
+  const openRuleAlerts = (data?.ops.ruleAlerts || []).filter((a) => a.day <= asof && !data?.ops.acks[a.id]);
+  const openAlerts = alertsInScope.filter((a) => !data?.ops.acks[a.id]).length + openRuleAlerts.length;
 
   /* ---------- Snapshot details for the as-of day (latest DataDate on or before it), read on demand ---------- */
   // Live app: the details of the As-of day (they give the doctor numbers of the alerts).
@@ -443,6 +452,8 @@ function useAppState() {
   const checkUnmapped = useCallback((setup: Setup): { hits: ReturnType<typeof unmappedCheck>["hits"]; codes: UnmappedCode[] } => {
     if (!data) return { hits: [], codes: [] };
     if (!data.snap) return unmappedCheck(data.feed, setup, asof);
+    // Live app: the figures come from the service lines, so no source value is left out and there is nothing to map.
+    if (data.snap.kind === "dataverse") return { hits: [], codes: [] };
     const by = new Map<string, UnmappedCode>();
     buildSnapshotModel(data.snap.summary, setup).info.unmapped.concat(detailRows ? resolveDetails(detailRows.rows, setup).unmapped : []).forEach((u) => {
       if (u.firstDay > asof) return;
@@ -581,6 +592,7 @@ function useAppState() {
     if (!perms.screens.includes(target)) return;
     if (target === screen && !root) return;
     if (root) setSetupTab("hub");
+    if (root && target === "alerts") setAlertTab("alerts");
     if (target === screen) return navigate(target, "", { fresh: true });
     return navigate(target, root ? "" : SCREENS[screen].title);
   };
@@ -636,13 +648,15 @@ function useAppState() {
     return () => { window.removeEventListener("hashchange", restore); window.removeEventListener("popstate", restore); };
   }, [entry, roleId, scenario, perms]);
   const select = (accountId: string, buId: string, group: LimitGroup) => {
-    setSel({ accountId, buId: role.buId || buId, group });
+    // A rule for all business units has no unit of its own: the chosen one stays.
+    setSel((s) => ({ accountId, buId: role.buId || (buId === "All" ? s.buId : buId), group }));
     setDrillState((d) => ({ ...blankDrill, from: d.from, to: d.to, view: d.view }));
   };
   /** SQL snapshots: open another month on a date (As of). Future months are not offered: the newest snapshot is the limit. */
   const openMonth = (isoDate: string) => {
     const d = newest && isoDate > newest ? newest : isoDate;
     wantDate.current = d;
+    keepSel.current = sel;
     load(scenario);
   };
   const moveTo = (d: number) => {
@@ -698,6 +712,11 @@ function useAppState() {
     await d.repos.operations.appendActivity(rows.map((r) => ({ note: "", ...r, at: `${shortDay(asof)} ${time}`, day: asof, time, user: userName })));
   };
   const stamp = () => `${shortDay(asof)} ${clock()}`;
+  /** The exclusion codes as they are now stored (the Exclusions screen read them again): every figure from the service lines follows. */
+  const applyExclusions = useCallback((codes: ExclusionCode[]) => {
+    freshCodes.current = codes;
+    setData((cur) => (cur?.lines && JSON.stringify(cur.lines.codes) !== JSON.stringify(codes) ? { ...cur, lines: { ...cur.lines, codes } } : cur));
+  }, []);
   const reloadOps = async (d: Data) => { const ops = await d.repos.operations.load(); setData((cur) => (cur ? { ...cur, ops } : cur)); };
   const reloadSetup = async (d: Data) => { const setup = await d.repos.setup.load(); setData((cur) => (cur ? { ...cur, setup } : cur)); };
 
@@ -1005,10 +1024,10 @@ function useAppState() {
     /** Snapshot details of the selected rule for the as-of day (`all`: every account and group). */
     detail: { date: detailRows?.date || null, wanted: detailDate, loading: detailState.loading, error: detailState.error, retry: () => { detailAhead.current = null; setDetailTry((n) => n + 1); }, lines: detailLines, all: details?.lines || [], duplicates: details?.duplicates || 0 },
     checkUnmapped, scopeOptions, doctorKeyOf, buChoices, noUnitData,
-    key, rule, x, m, indexOf, alerts, alertsInScope, isOpen, openAlerts, activity, summaries: scheduled.contents, tasks, unmapped, execs, prospects,
+    key, rule, x, m, indexOf, alerts, alertsInScope, isOpen, openAlerts, openRuleAlerts, activity, summaries: scheduled.contents, tasks, unmapped, execs, prospects,
     toast, say, actionDraft, setActionDraft, subscriptionDraft, setSubscriptionDraft,
     pending, sending, queueAction, removePending, clearPending, sendAllActions,
-    ack, addAction, updateAction, saveFlex, taskDone, requestNextMonth, setNextMonthStatus, whatIf, setWhatIf, saveSetup, writeAndLog, recordDuplicate, avgAt,
+    ack, addAction, updateAction, saveFlex, taskDone, requestNextMonth, setNextMonthStatus, whatIf, setWhatIf, saveSetup, writeAndLog, applyExclusions, recordDuplicate, avgAt,
     /** True when Setup and Operations are the real Dataverse tables (SQL snapshots data set inside the Power Apps host). */
     live: !!data?.live.setup,
     /** Today as a day of the monitored month. Live: the real date (the as-of day is the last snapshot, so it can be earlier). Mock: the as-of day. */

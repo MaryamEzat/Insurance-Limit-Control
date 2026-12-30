@@ -81,7 +81,7 @@ export function LimitStatus() {
   const total = rows.reduce((a, q) => a + q.charge, 0), canDay = c.perms.screens.includes("drill") && !fromLines;
   const sev = m.status === "nodata" ? "nodata" : worse(m.status, ps);
   // From Overview (hidden while there is one limit): open alerts of this limit, and source values left out (Admin).
-  const openHere = c.alerts.filter((a) => c.isOpen(a) && a.accountId === c.sel.accountId && a.buId === c.sel.buId && a.group === g).length;
+  const openHere = c.alerts.filter((a) => c.isOpen(a) && a.accountId === c.sel.accountId && (a.buId === c.sel.buId || a.buId === "All") && a.group === g).length;
   const unmappedRows = c.unmapped.codes.reduce((a, u) => a + u.visits, 0);
   const openDay = (d: number) => { c.resetDrill({ from: d, to: d }); c.go("drill"); };
   return (
@@ -122,7 +122,7 @@ export function LimitStatus() {
       </Card>
       {/* The stays come from patient-level night stays; the SQL snapshots have no stays, only the month's patient-nights. */}
       {nights && !snap && (
-        <Card title={`${GROUP_LABEL[g]} stays: charges ÷ patient-nights`} icon="bed" sub={`Each row is one patient: nights spent in ${GROUP_LABEL[g]} units and the charges attributed to those units by the unit code on each line. For information only: the limit applies to the whole account.`}>
+        <Card title={`${GROUP_LABEL[g]} stays: charges ÷ patient-nights`} icon="bed" sub={`Each row is one patient: nights spent in ${GROUP_LABEL[g]} units and the charges attributed to those units by the unit code on each line. Only patients with at least one night are listed; Patients lists everyone with a charge. For information only: the limit applies to the whole account.`}>
           <Paged rows={stays} size={15}>{(vis) => (
             <div className="tw"><table className="dt compact" data-stays><thead><tr><th>Patient ID</th><th>Units</th><th>Nights</th><th className="n">Patient-nights</th><th className="n">Charge (SAR)</th><th className="n">Average per patient-night</th><th>Against limit</th></tr></thead>
               <tbody>{vis.map((s) => { const a = s.nights ? s.charge / s.nights : null; return <tr key={s.patientId} data-patient={s.patientId}><td className="nw"><b>{s.patientId}</b></td><td>{s.unitCodes.join(", ")}</td><td className="nw">{shortDay(s.firstNight)} – {shortDay(s.lastNight)}</td><td className="n">{s.nights}</td><td className="n">{int(s.charge)}</td><td className="n"><b>{avg(a)}</b></td><td>{a != null && a > r.limit ? <span className="t-red">Above {int(r.limit)}</span> : <span className="t-green">Below {int(r.limit)}</span>}</td></tr>; })}</tbody></table></div>

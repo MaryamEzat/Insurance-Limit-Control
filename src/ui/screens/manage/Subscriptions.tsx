@@ -109,9 +109,8 @@ export function SubscriptionForm({ rec, onClose }: { rec?: AlertSubscription; on
     sendWhen: !f.sendWhen && "Please choose when this alert should be sent.",
     // SQL snapshots give exact unique patients only for one service of one doctor (one source row): a specialty or a doctor
     // on its own has no exact average, so it cannot be judged. Until the source gives those, such an alert is not allowed.
-    svc: c.serviceLines
-      ? !!f.scope.doc && !!f.scope.svc && !f.scope.doc.startsWith("DR-") && "This doctor has no doctor number yet, and the daily flow would fail on a service alert for them. Clear the service, or choose another doctor."
-      : c.source === "snapshot" && !!(f.scope.spec || f.scope.doc || f.scope.svc) && !(f.scope.doc && f.scope.svc)
+    // Service lines carry no doctor number: a doctor is kept by name, which needs no extra check.
+    svc: !c.serviceLines && c.source === "snapshot" && !!(f.scope.spec || f.scope.doc || f.scope.svc) && !(f.scope.doc && f.scope.svc)
       && "Choose a doctor and a service. A specialty or a doctor on its own has no exact average in the data yet, so it cannot raise an alert. Or clear the level to alert on the whole limit.",
   });
   const save = async () => {

@@ -60,7 +60,7 @@ export function Exclusions() {
   const [problem, setProblem] = useState("");
   const live = liveSnapshots();
 
-  const load = () => loadExclusions().then((r) => { setRows(r); setError(""); }, (e) => setError(message(e)));
+  const load = () => loadExclusions().then((r) => { setRows(r); setError(""); c.applyExclusions(r); }, (e) => setError(message(e)));
   useEffect(() => { if (live) load(); }, [live]);
 
   const find = q.trim().toLowerCase();

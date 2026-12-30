@@ -215,10 +215,12 @@ export interface MultiOpt {
  * selected"); the list stays open while options are ticked and has a search box when it is long. Same keyboard as `Dropdown`:
  * Arrow keys move, Enter or Space ticks, Escape closes only the list, Tab closes it. `onBlur` is called when the list closes.
  */
-export function MultiSelect({ label, value, onChange, options, noun = "selected", searchLabel = "Find", hint, error, onBlur, disabled, wide }: {
+export function MultiSelect({ label, value, onChange, options, noun = "selected", searchLabel = "Find", hint, error, onBlur, disabled, wide, chooseAll }: {
   label: string; value: string[]; onChange: (v: string[]) => void; options: MultiOpt[];
   /** What the chosen options are called when there are more than two ("3 people selected"). */
   noun?: string; searchLabel?: string; hint?: ReactNode; error?: Problem; onBlur?: () => void; disabled?: boolean; wide?: boolean;
+  /** Offers "All" as the first row: it ticks or unticks every option shown (those of the search, when there is one). */
+  chooseAll?: boolean;
 }) {
   const [open, setOpen] = useState(false), [q, setQ] = useState(""), [active, setActive] = useState(0);
   const trigger = useRef<HTMLButtonElement>(null), pop = useRef<HTMLDivElement>(null), find = useRef<HTMLInputElement>(null), list = useRef<HTMLUListElement>(null);
@@ -228,11 +230,17 @@ export function MultiSelect({ label, value, onChange, options, noun = "selected"
   const needle = q.trim().toLowerCase();
   const shown = needle ? options.filter((o) => `${o.label} ${o.note || ""}`.toLowerCase().includes(needle)) : options;
   const chosen = new Set(value);
+  const ALL = "__all__", every = shown.length > 0 && shown.every((o) => chosen.has(o.value));
+  const items: MultiOpt[] = chooseAll && shown.length ? [{ value: ALL, label: needle ? "All results" : "All" }, ...shown] : shown;
   const names = value.map((id) => options.find((o) => o.value === id)?.label || id);
   const text = names.length <= 2 ? names.join(", ") : `${names.length} ${noun} selected`;
-  const at = Math.max(0, Math.min(active, shown.length - 1));
+  const at = Math.max(0, Math.min(active, items.length - 1));
 
-  const toggle = (v: string) => onChange(chosen.has(v) ? value.filter((x) => x !== v) : [...value, v]);
+  const toggle = (v: string) => {
+    if (v !== ALL) return onChange(chosen.has(v) ? value.filter((x) => x !== v) : [...value, v]);
+    const here = new Set(shown.map((o) => o.value));
+    onChange(every ? value.filter((x) => !here.has(x)) : [...value, ...shown.filter((o) => !chosen.has(o.value)).map((o) => o.value)]);
+  };
   const show = () => { if (disabled) return; setQ(""); setActive(Math.max(0, options.findIndex((o) => chosen.has(o.value)))); setOpen(true); };
   const close = (back: boolean) => { setOpen(false); setQ(""); if (back) trigger.current?.focus(); onBlur?.(); };
   useEffect(() => setActive(0), [q]);
@@ -250,9 +258,9 @@ export function MultiSelect({ label, value, onChange, options, noun = "selected"
     const k = e.key, inFind = e.target === find.current;
     if (k === "Escape") { if (open) { e.preventDefault(); e.stopPropagation(); close(true); } return; }
     if (k === "Tab") { if (open) { if (inFind) { e.preventDefault(); close(true); } else close(false); } return; }
-    if (k === "ArrowDown" || k === "ArrowUp") { e.preventDefault(); if (!open) show(); else setActive(Math.max(0, Math.min(shown.length - 1, at + (k === "ArrowDown" ? 1 : -1)))); return; }
-    if ((k === "Home" || k === "End") && open && !inFind) { e.preventDefault(); setActive(k === "Home" ? 0 : shown.length - 1); return; }
-    if (k === "Enter" || (k === " " && !inFind)) { e.preventDefault(); if (!open) show(); else if (shown[at]) toggle(shown[at].value); }
+    if (k === "ArrowDown" || k === "ArrowUp") { e.preventDefault(); if (!open) show(); else setActive(Math.max(0, Math.min(items.length - 1, at + (k === "ArrowDown" ? 1 : -1)))); return; }
+    if ((k === "Home" || k === "End") && open && !inFind) { e.preventDefault(); setActive(k === "Home" ? 0 : items.length - 1); return; }
+    if (k === "Enter" || (k === " " && !inFind)) { e.preventDefault(); if (!open) show(); else if (items[at]) toggle(items[at].value); }
   };
 
   return (
@@ -266,15 +274,15 @@ export function MultiSelect({ label, value, onChange, options, noun = "selected"
         <div ref={pop} className="ms-pop" style={{ left: pos.left, top: pos.top, bottom: pos.bottom, minWidth: pos.width, maxHeight: pos.maxHeight }}
           onMouseDown={(e) => { if (e.target !== find.current) e.preventDefault(); }}
           onBlur={(e) => { const to = e.relatedTarget as Node | null; if (!to || (!pop.current?.contains(to) && to !== trigger.current)) { setOpen(false); onBlur?.(); } }}>
-          {searchable && <input ref={find} className="input ms-find" aria-label={searchLabel} placeholder={searchLabel + "…"} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} aria-controls={uid} aria-activedescendant={shown[at] ? `${uid}-${at}` : undefined} />}
-          <ul ref={list} id={uid} role="listbox" aria-multiselectable="true" aria-label={label} className="ms-list" aria-activedescendant={!searchable && shown[at] ? `${uid}-${at}` : undefined}>
-            {shown.map((o, i) => {
-              const on = chosen.has(o.value);
+          {searchable && <input ref={find} className="input ms-find" aria-label={searchLabel} placeholder={searchLabel + "…"} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} aria-controls={uid} aria-activedescendant={items[at] ? `${uid}-${at}` : undefined} />}
+          <ul ref={list} id={uid} role="listbox" aria-multiselectable="true" aria-label={label} className="ms-list" aria-activedescendant={!searchable && items[at] ? `${uid}-${at}` : undefined}>
+            {items.map((o, i) => {
+              const on = o.value === ALL ? every : chosen.has(o.value);
               return (
                 <li key={o.value} id={`${uid}-${i}`} role="option" aria-selected={on} data-value={o.value} className={"dd-opt ms-opt" + (i === at ? " active" : "") + (on ? " sel" : "") + (o.muted ? " muted" : "")}
                   onMouseMove={() => { if (i !== at) setActive(i); }} onClick={() => toggle(o.value)}>
                   <span className="ck" aria-hidden="true">{on && <Icon name="check" size={13} />}</span>
-                  <span className="who">{o.label}{o.note && <span className="note">{o.note}</span>}</span>
+                  <span className="who" style={o.value === ALL ? { fontWeight: 700 } : undefined}>{o.label}{o.note && <span className="note">{o.note}</span>}</span>
                 </li>
               );
             })}

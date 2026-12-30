@@ -50,7 +50,7 @@ function SettingsHome() {
           {rows.map(([label, value, edit]) => <tr key={label}><td style={{ width: "38%" }}><b>{label}</b></td><td>{value}</td><td className="n">{edit ? <Button size="xs" icon="edit" aria-label={`Edit ${label}`} onClick={edit}>Edit</Button> : <span className="note">Read only</span>}</td></tr>)}
         </tbody></table></div>
       </Card>
-      <UnmappedCodes onForm={setForm} close={close} />
+      {c.snapKind !== "dataverse" && <UnmappedCodes onForm={setForm} close={close} />}
       <section className="hubgroup" aria-label="Dotcare codes and reference data">
         <h2>Dotcare codes and reference data</h2>
         <div className="hub">

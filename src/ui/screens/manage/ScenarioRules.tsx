@@ -2,9 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import { avg, int } from "../../../domain/format";
 import { loadScenarioRules, loadTargets, matches, saveRuleTargets, saveScenarioRule, setScenarioRuleOn, targetLabel, targetsDay, type Direction, type LookAt, type ScenarioRule, type TargetRow } from "../../../data/dataverse/scenarioRulesDataverse";
 import { useData, type LogChange } from "../../../state/AppStore";
-import { Button, Card, Empty, Modal, NumberInput, SearchBox, Segmented, Select, TextInput } from "../../components/primitives";
+import { Button, Card, Empty, Modal, NumberInput, Segmented, Select, TextInput } from "../../components/primitives";
 import { Pagination, usePagination } from "../../components/Pagination";
 import { FormSummary, numberError, useFormErrors } from "../../components/validation";
+import { MultiSelect } from "../../components/pickers";
 
 const who = (r: ScenarioRule) => (!r.targets ? "Could not read" : r.targets.length ? r.targets.map((t) => t.label).join(", ") : `Any ${r.lookAt.toLowerCase()}`);
 const condition = (r: Pick<ScenarioRule, "direction" | "pct" | "average">) =>
@@ -93,7 +94,6 @@ function ScenarioRuleForm({ editing, rules, onClose, onSaved }: { editing: Editi
   const [pct, setPct] = useState<number | "">(rec?.pct ?? "");
   const [average, setAverage] = useState<number | "">(rec?.average ?? "");
   const [min, setMin] = useState<number | "">(rec ? rec.minPatients : 10);
-  const [q, setQ] = useState("");
   const [data, setData] = useState<{ lookAt: LookAt; rows: TargetRow[] } | null>(null);
   const [day, setDay] = useState("");
   const [error, setError] = useState("");
@@ -125,7 +125,6 @@ function ScenarioRuleForm({ editing, rules, onClose, onSaved }: { editing: Editi
   const condNow = { direction, pct: by === "pct" && pct !== "" ? pct : null, average: by === "average" && average !== "" ? average : null, minPatients: min === "" ? 0 : min };
   const found = rows && value !== "" ? matches(rows, day, condNow, new Set(ticked)) : null;
 
-  const list = (rows || []).filter((r) => r.name && (!q || targetLabel(r, lookAt).toLowerCase().includes(q.toLowerCase())));
 
   const save = async () => {
     if (!v.check() || saving) return;
@@ -167,21 +166,14 @@ function ScenarioRuleForm({ editing, rules, onClose, onSaved }: { editing: Editi
         <TextInput label="Rule name" value={name} onChange={setName} {...v.f("name")} />
         <TextInput label="Rule code (optional)" value={code} onChange={setCode} />
         <TextInput label="Limit group" value="OPD & ER" onChange={() => undefined} disabled />
-        <Select label="Look at" value={lookAt} onChange={(x) => { setLookAt(x as LookAt); setTicked([]); setQ(""); }} options={[["Specialty", "Specialty"], ["Doctor", "Doctor"]]} />
+        <Select label="Look at" value={lookAt} onChange={(x) => { setLookAt(x as LookAt); setTicked([]); }} options={[["Specialty", "Specialty"], ["Doctor", "Doctor"]]} />
       </div>
 
       <div style={{ margin: "12px 0" }}>
-        <b>Who</b>
-        <div style={{ margin: "6px 0" }}><SearchBox value={q} onChange={setQ} placeholder={lookAt === "Doctor" ? "Search doctor or specialty" : "Search specialty"} /></div>
-        <div style={{ maxHeight: 180, overflowY: "auto", border: "1px solid var(--line-2)", borderRadius: 10, padding: "6px 10px" }}>
-          {!rows ? <span className="note">Loading…</span> : !list.length ? <span className="note">Nothing to show.</span> : list.map((r) => (
-            <label key={r.id} style={{ display: "flex", gap: 8, alignItems: "center", padding: "3px 0", cursor: "pointer" }}>
-              <input type="checkbox" checked={ticked.includes(r.id)} onChange={() => setTicked(ticked.includes(r.id) ? ticked.filter((t) => t !== r.id) : [...ticked, r.id])} />
-              {targetLabel(r, lookAt)}
-            </label>
-          ))}
-        </div>
-        <p className="note">{ticked.length ? `${ticked.length} chosen` : "Any"}</p>
+        <MultiSelect wide chooseAll label={rows ? "Who" : "Who (loading…)"} value={ticked} onChange={setTicked} disabled={!rows}
+          noun={lookAt === "Doctor" ? "doctors" : "specialties"} searchLabel={lookAt === "Doctor" ? "Search doctor or specialty" : "Search specialty"}
+          options={(rows || []).filter((r) => r.name).map((r) => ({ value: r.id, label: targetLabel(r, lookAt) }))}
+          hint={ticked.length ? `${ticked.length} chosen` : "Nothing chosen = any"} />
       </div>
 
       <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>

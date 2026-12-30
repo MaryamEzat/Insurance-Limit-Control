@@ -8,7 +8,7 @@ import type { LimitGroup } from "../../domain/types";
 import { GROUP_META, type NavigationItem } from "../../navigation";
 import { useData } from "../../state/AppStore";
 import { Icon } from "../icons";
-import { AlertTypeChip, Button, Crumbs, Field, HeadContext, Modal, Segmented, Select, type HeadInfo } from "../components/primitives";
+import { Chip, AlertTypeChip, Button, Crumbs, Field, HeadContext, Modal, Segmented, Select, type HeadInfo } from "../components/primitives";
 import { DateInput } from "../components/pickers";
 import { useTheme } from "../theme";
 import { useStackedTables } from "../stackTables";
@@ -77,7 +77,9 @@ function Notifications() {
     document.addEventListener("mousedown", out); document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("mousedown", out); document.removeEventListener("keydown", esc); };
   }, [open]);
-  const list = c.alertsInScope.filter(c.isOpen), shown = list.slice(0, 6), n = c.openAlerts;
+  // Limit alerts and scenario rule alerts, newest first. A scenario alert has no page of its own: it opens the list.
+  const list = [...c.alertsInScope.filter(c.isOpen).map((a) => ({ limit: a, rule: undefined, day: a.day })), ...c.openRuleAlerts.map((a) => ({ limit: undefined, rule: a, day: a.day }))].sort((a, b) => b.day - a.day);
+  const shown = list.slice(0, 6), n = c.openAlerts;
   const toList = () => { setOpen(false); c.setAlertTab("alerts"); c.go("alerts"); };
   const toAlert = (id: string) => {
     setOpen(false); c.setAlertTab("alerts");
@@ -92,13 +94,19 @@ function Notifications() {
         <div className="notif-panel" role="dialog" aria-label="Notifications">
           <div className="np-head"><b>Notifications</b><span>{n ? `${n} open alert${n === 1 ? "" : "s"}` : "All caught up"}</span></div>
           {!shown.length ? <p className="np-empty">No open alerts. New ones show here until someone acknowledges them.</p> : (
-            <ul>{shown.map((a) => (
+            <ul>{shown.map(({ limit: a, rule: r }) => (r ? (
+              <li key={r.id}><button type="button" onClick={() => { setOpen(false); c.setAlertTab("alerts"); c.go("alerts", true); }}>
+                <span className="np-top"><Chip tone={r.direction === "above" ? "warn" : "info"} sm>{r.direction === "above" ? "Above target" : "Below target"}</Chip><span className="np-id">{r.id}</span><span className="np-day">{shortDay(r.day)}</span></span>
+                <span className="np-where">{GROUP_LABEL.OPD_ER} · {r.ruleName}</span>
+                <span className="np-text">{r.trigger}</span>
+              </button></li>
+            ) : a && (
               <li key={a.id}><button type="button" onClick={() => toAlert(a.id)}>
                 <span className="np-top"><AlertTypeChip t={a.type} sm /><span className="np-id">{a.id}</span><span className="np-day">{shortDay(a.day)}</span></span>
                 <span className="np-where">{c.names.account(a.accountId)} · {c.names.bu(a.buId)} · {GROUP_LABEL[a.group]}</span>
                 <span className="np-text">{a.trigger}</span>
               </button></li>
-            ))}</ul>
+            )))}</ul>
           )}
           <button type="button" className="np-all" onClick={toList}>{list.length > shown.length ? `View all ${list.length} open alerts` : "Open Alerts"}<Icon name="chevronRight" size={16} /></button>
         </div>

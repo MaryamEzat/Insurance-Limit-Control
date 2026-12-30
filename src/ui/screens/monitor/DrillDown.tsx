@@ -69,7 +69,7 @@ function PatientDrill() {
   };
   const top = rows.filter((r) => r.depth === 0), sumC = top.reduce((a, r) => a + r.r.charge, 0);
   const hot = RANK[worse(c.m.status, c.m.projStatus)] > 0;
-  const mine = (o: { accountId: string; buId: string; group: string }) => o.accountId === c.sel.accountId && o.buId === c.sel.buId && o.group === g;
+  const mine = (o: { accountId: string; buId: string; group: string }) => o.accountId === c.sel.accountId && (o.buId === c.sel.buId || o.buId === "All") && o.group === g;
   const acts = c.data.ops.actions.filter(mine);
   const canAct = (sc: Scope) => actionTypesFor(c.data.setup.actionTypes, sc).length > 0;
   // Level subscriptions (Settings › Alert subscriptions) that watch this rule.
@@ -191,7 +191,7 @@ function SnapshotDrill() {
   if (c.noSource(g)) return <>{head}<NoSource /></>;
   if (!c.rule || !c.m) return <>{head}<NoRule /></>;
   const hot = RANK[worse(c.m.status, c.m.projStatus)] > 0;
-  const mine = (o: { accountId: string; buId: string; group: string }) => o.accountId === c.sel.accountId && o.buId === c.sel.buId && o.group === g;
+  const mine = (o: { accountId: string; buId: string; group: string }) => o.accountId === c.sel.accountId && (o.buId === c.sel.buId || o.buId === "All") && o.group === g;
   const acts = c.data.ops.actions.filter(mine);
   const canAct = (sc: Scope) => actionTypesFor(c.data.setup.actionTypes, sc).length > 0;
   const wat = c.data.setup.subscriptions.filter((s) => s.active && s.type === "instant" && hasLevel(s) && (s.accountId === "All" || s.accountId === c.sel.accountId) && (s.buId === "All" || s.buId === c.sel.buId) && (s.group === "All" || s.group === g)).map((s) => ({ scope: levelScope(s) }));

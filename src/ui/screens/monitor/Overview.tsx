@@ -32,6 +32,8 @@ export function Overview() {
   const exposure = live.reduce((a, x) => a + (x.m!.proj?.loss || 0), 0);
   const loss = live.reduce((a, x) => a + (x.m!.loss || 0), 0);
   const recent = c.alerts.filter((a) => (!c.role.buId || a.buId === c.role.buId) && a.day === c.asof).slice(0, 6);
+  const ruleRecent = is("group", "OPD_ER") ? (c.data.ops.ruleAlerts || []).filter((a) => a.day === c.asof) : [];
+  const ruleShown = ruleRecent.slice(0, 6 - recent.length);
   const open = (x: Cell) => { c.select(x.accountId, x.buId, x.group); c.go("status"); };
   const unmappedVisits = new Set(c.unmapped.hits.map((h) => h.visitId)).size;
   const unmappedRows = c.unmapped.codes.reduce((a, u) => a + u.visits, 0);
@@ -55,10 +57,11 @@ export function Overview() {
       )}
       <LimitTable cells={cells} groups={groups} open={open} />
       <Card title={`Alerts raised on ${fmtDay(c.asof)}`} icon="bell">
-          {!recent.length ? <p className="note">No alerts were raised on this day.</p> : (
+          {!recent.length && !ruleRecent.length ? <p className="note">No alerts were raised on this day.</p> : (
             <div className="tw"><table className="dt compact"><thead><tr><th>Alert</th><th>Type</th><th>Where</th></tr></thead>
-              <tbody>{recent.map((a) => <tr key={a.id}><td className="code">{a.id}</td><td><AlertTypeChip t={a.type} sm /></td><td>{c.names.account(a.accountId)} · {c.names.bu(a.buId)} · {GROUP_LABEL[a.group]}</td></tr>)}</tbody></table></div>
+              <tbody>{recent.map((a) => <tr key={a.id}><td className="code">{a.id}</td><td><AlertTypeChip t={a.type} sm /></td><td>{c.names.account(a.accountId)} · {c.names.bu(a.buId)} · {GROUP_LABEL[a.group]}</td></tr>)}{ruleShown.map((a) => <tr key={a.id}><td className="code">{a.id}</td><td><Chip tone={a.direction === "above" ? "warn" : "info"} sm>{a.direction === "above" ? "Above target" : "Below target"}</Chip></td><td>{GROUP_LABEL.OPD_ER} · {a.ruleName}<span className="sub">{a.trigger}</span></td></tr>)}</tbody></table></div>
           )}
+          {ruleRecent.length > ruleShown.length && <button type="button" className="link" onClick={() => { c.setAlertTab("alerts"); c.go("alerts"); }}>Show all {recent.length + ruleRecent.length} in Alerts</button>}
       </Card>
     </>
   );

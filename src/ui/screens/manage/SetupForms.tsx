@@ -291,14 +291,15 @@ export function PlanningForm({ onClose }: { onClose: () => void }) {
 }
 
 export function C1Form({ onClose }: { onClose: () => void }) {
-  const c = useData(), g = c.data.setup.general, n = !g.chargeBasisConfirmed;
+  const c = useData(), g = c.data.setup.general;
+  const [n, setN] = useState(g.chargeBasisConfirmed);
   return (
     <SetupForm title="Charge basis (C1)" table="System settings" record="Charge basis (C1)" labels={{ chargeBasisConfirmed: "Confirmed" }} old={g} next={{ ...g, chargeBasisConfirmed: n }} onClose={onClose}
       ops={() => [{ kind: "singleton", name: "general", value: { ...g, chargeBasisConfirmed: n } }]}>
       {() => <>
         <Select label="Charge basis" value="billed" onChange={() => undefined} options={[["billed", "Services done as billed"]]} />
-        <label className="check" style={{ alignSelf: "end", minHeight: 40 }}><input type="checkbox" checked={n} readOnly />Confirmed</label>
-        <p className="wide note">{n ? "Confirming removes the charge-basis note from every screen." : "Marking it not confirmed shows the note on every screen again."}</p>
+        <label className="check" style={{ alignSelf: "end", minHeight: 40 }}><input type="checkbox" checked={n} onChange={(e) => setN(e.target.checked)} />Confirmed</label>
+        <p className="wide note">{n ? "When confirmed, the charge-basis note is not shown on any screen." : "While not confirmed, the note is shown on every screen."}</p>
       </>}
     </SetupForm>
   );

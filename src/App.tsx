@@ -90,7 +90,7 @@ function Root() {
       {c.actionDraft && <ActionForm pre={c.actionDraft} onClose={() => c.setActionDraft(null)} />}
       <ActionTray />
       {c.subscriptionDraft && <RowAlertForm draft={c.subscriptionDraft} onClose={() => c.setSubscriptionDraft(null)} />}
-      <div aria-live="polite">{c.toast && <div className="toast" role="status"><Icon name="checkCircle" size={18} /><span>{c.toast}</span></div>}</div>
+      <div aria-live="polite">{c.toast && <div className={"toast" + (/failed|could not|switched off|permission/i.test(c.toast) ? " bad" : "")} role="status"><Icon name={/failed|could not|switched off|permission/i.test(c.toast) ? "alert" : "checkCircle"} size={18} /><span>{c.toast}</span></div>}</div>
     </>
   );
 }

@@ -64,7 +64,7 @@ function LinePatients() {
   const flagged = (p: LinePt) => (nights ? (p.perNight || 0) > L : p.charge > L);
   const shown = pts
     .filter((p) => (!q || p.code.toLowerCase().includes(q.trim().toLowerCase())) && (view === "all" || flagged(p)))
-    .sort((a, b) => (sort === "charge" ? b.charge - a.charge : a.code < b.code ? -1 : 1));
+    .sort((a, b) => (sort === "charge" ? b.charge - a.charge : a.code.localeCompare(b.code, undefined, { numeric: true })));
   const pg = usePagination(shown, [q, view, sort, g, c.sel.accountId, c.sel.buId, to].join("|")), vis = pg.rows;
   const one = pts.find((p) => p.code === open);
   const linePg = usePagination(one ? [...one.lines].sort((a, b) => a.at.localeCompare(b.at)) : [], [open, g, to].join("|"));
@@ -81,7 +81,7 @@ function LinePatients() {
         <Kpi label="Charge" value={sar(one.charge)} icon="coins" sub="Company share, month to date" />
         <Kpi label="Visits" value={int(one.visits)} icon="calendar" sub={one.departments} />
         {nights && <Kpi label="Nights" value={int(one.nights)} icon="bed" sub={one.perNight == null ? "No night recorded" : `Average ${avg(one.perNight)} per night`} />}
-        <Kpi label="Review" value={flagged(one) ? "Above limit" : "Within"} tone={flagged(one) ? "warn" : "ok"} icon={flagged(one) ? "alert" : "checkCircle"} sub={`Contract limit ${sar(L)}${nights ? " per night" : ""}`} />
+        <Kpi label="Review" value={flagged(one) ? "Above limit" : nights && one.perNight == null ? "No night" : "Within"} tone={flagged(one) ? "warn" : nights && one.perNight == null ? "muted" : "ok"} icon={flagged(one) ? "alert" : nights && one.perNight == null ? "bed" : "checkCircle"} sub={`Contract limit ${sar(L)}${nights ? " per night" : ""}`} />
       </div>
       <Card title="Services" icon="doc" sub={`${int(one.lines.length)} service lines`}>
         <div className="tw"><table className="dt compact"><thead><tr><th>Date</th><th>Service</th><th>Specialty</th><th>Doctor</th><th className="n">Charge (SAR)</th></tr></thead>
@@ -92,7 +92,7 @@ function LinePatients() {
       </Card>
     </>
   );
-  const total = pts.reduce((a, p) => a + p.charge, 0);
+  const total = pts.filter(flagged).reduce((a, p) => a + p.charge, 0);
   return (
     <>
       {head}
@@ -100,7 +100,7 @@ function LinePatients() {
       <div className="kpis">
         <Kpi label="Unique patients" value={int(pts.length)} icon="users" sub={`${GROUP_LABEL[g]} · month to date`} />
         <Kpi label={nights ? "Above the limit per night" : "Above the limit"} value={int(pts.filter(flagged).length)} icon="alert" tone="warn" sub={nights ? `Average per night above SAR ${int(L)}` : `Month charge above SAR ${int(L)}`} />
-        <Kpi label="Charge of these patients" value={sar(total)} icon="coins" sub={`${fmtDay(1)} to ${fmtDay(c.asof)}`} />
+        <Kpi label="Charge of patients above the limit" value={sar(total)} icon="coins" sub={`${fmtDay(1)} to ${fmtDay(c.asof)}`} />
         <Kpi label={nights ? "Limit per patient-night" : "Contract limit"} value={sar(L)} icon="target" sub="From the limit rule" />
       </div>
       <Card title="Patient list" icon="users" sub={`${int(shown.length)} patients · from the service lines`}>
@@ -114,7 +114,7 @@ function LinePatients() {
             <tbody>{vis.map((p) => (
               <tr key={p.code} data-patient={p.code} style={{ cursor: "pointer" }} onClick={() => openPatient(p.code)}>
                 <td className="code"><button type="button" className="link" aria-label={"Open patient " + p.code}>{p.code}</button></td><td>{p.departments}</td><td>{p.spec || "—"}</td><td>{p.doc || "—"}</td><td className="n">{int(p.visits)}</td>{nights && <td className="n">{int(p.nights)}</td>}<td className="n">{int(p.charge)}</td>
-                <td>{flagged(p) ? <Chip tone="warn" sm icon="alert">{nights ? `${avg(p.perNight)} / night` : `+${int(p.charge - L)} above`}</Chip> : <span className="t-muted">Within</span>}</td>
+                <td>{flagged(p) ? <Chip tone="warn" sm icon="alert">{nights ? `${avg(p.perNight)} / night` : `+${int(p.charge - L)} above`}</Chip> : <span className="t-muted">{nights && p.perNight == null ? "No night" : "Within"}</span>}</td>
               </tr>
             ))}</tbody></table></div>
         )}
@@ -171,7 +171,7 @@ function SnapshotPatients() {
   const flagged = (p: SnapPt) => (nights ? (p.perNight || 0) > L : p.charge > ref);
   const shown = pts
     .filter((p) => (!q || p.code.toLowerCase().includes(q.trim().toLowerCase())) && (view === "all" || flagged(p)))
-    .sort((a, b) => (sort === "charge" ? b.charge - a.charge : a.code < b.code ? -1 : 1));
+    .sort((a, b) => (sort === "charge" ? b.charge - a.charge : a.code.localeCompare(b.code, undefined, { numeric: true })));
   const pg = usePagination(shown, [q, view, sort, g, c.sel.accountId, c.sel.buId, date].join("|")), vis = pg.rows;
   const head = <PageHead title="Patients" sub={`Patient-level review for ${c.title}. Patient IDs only. ${nights ? "Average per patient-night is compared with the limit for information." : `A patient whose month-to-date charge exceeds the patient reference of SAR ${int(ref)} is flagged for rebooking review.`}`} />;
   if (c.noSource(g)) return <>{head}<NoSource /></>;

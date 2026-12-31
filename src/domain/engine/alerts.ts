@@ -98,17 +98,11 @@ export function peopleFor(s: AlertSubscription, people: Person[], doctorLevel: b
   return s.people.map((id) => people.find((p) => p.id === id)).filter((p): p is Person => !!p && (!doctorLevel || DOCTOR_LEVEL_ROLES.includes(p.role)));
 }
 
-/** The app roles behind each audience of the drill-down alert popup ("Send to"). CRM Campaign Manager has no role, so it is never offered. */
-const AUDIENCE_ROLES: Record<string, RoleKey[]> = { "Insurance team": ["admin", "analyst"], "OPD Coordinators of the BU": ["coord"], "Contact Center lead": ["cc"], Management: ["mgmt"] };
+/** The app roles behind the Insurance team, which receives the alerts. */
+const INSURANCE_ROLES: RoleKey[] = ["admin", "analyst"];
 
-/**
- * The enabled people an audience stands for, by their app role. OPD Coordinators are those of the subscription's business
- * unit (all of them when it is for every business unit, or when the person has no business unit).
- */
-export function audiencePeople(audience: string, people: Person[], buId: string): Person[] {
-  const roles = AUDIENCE_ROLES[audience] || [];
-  return people.filter((p) => !p.inactive && roles.includes(p.role) && (audience !== "OPD Coordinators of the BU" || buId === "All" || !p.buId || p.buId === buId));
-}
+/** The enabled people of the Insurance team, by their app role. Instant alerts and daily summaries go to them: nobody is chosen per subscription. */
+export const insurancePeople = (people: Person[]): Person[] => people.filter((p) => !p.inactive && INSURANCE_ROLES.includes(p.role));
 
 /** "To Name, Name and the Teams channel" for a subscription. */
 export function deliveryText(s: AlertSubscription, people: Person[], doctorLevel = false): string {

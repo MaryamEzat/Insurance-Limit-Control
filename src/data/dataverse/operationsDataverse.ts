@@ -29,7 +29,7 @@ import { Ilc_changelogsService } from "../../generated/services/Ilc_changelogsSe
 import { Ilc_dailystatusesService } from "../../generated/services/Ilc_dailystatusesService";
 import { SystemusersService } from "../../generated/services/SystemusersService";
 import type { OperationsRepository, RefreshAlert, RefreshOutcome } from "../repositories";
-import { ACTION_DIRECTION, ACTION_OWNER, ACTION_STATUS, ALERT_EVENT, BUSY_DAY, STATUS_EXPECTED, STATUS_TODAY } from "./choices";
+import { ACTION_DIRECTION, ACTION_STATUS, ALERT_EVENT, BUSY_DAY, STATUS_EXPECTED, STATUS_TODAY } from "./choices";
 import { IdMap, asBase, bind, currentSystemUser, dateOnly, friendly, isGuid, must, num, numOrNull, readAll, stampOf, text, trunc } from "./common";
 import type { DataverseSetupRepository } from "./setupDataverse";
 
@@ -45,6 +45,11 @@ function when(stamp: unknown): { at: string; day: number; time: string } | null 
   const day = isoToDay(s.date);
   return { at: `${shortDay(Math.min(Math.max(day, 1), DIM))} ${s.time}`, day, time: s.time };
 }
+/** A person lookup of a row: the id, and the name Dataverse sends beside it. */
+const personOf = (r: object, column: string) => {
+  const row = r as Record<string, unknown>;
+  return { id: text(row[column]), name: text(row[`${column}@OData.Community.Display.V1.FormattedValue`]).trim() };
+};
 const escapeOData = (v: string) => v.replace(/'/g, "''");
 
 /**
@@ -66,9 +71,10 @@ export class DataverseOperationsRepository implements OperationsRepository {
 
   /* ---------------- read ---------------- */
 
-  private async userNames(ids: (string | null | undefined)[]): Promise<Map<string, string>> {
-    const want = [...new Set(ids.filter(isGuid))];
-    const out = new Map<string, string>();
+  /** The names Dataverse sent with the lookups; only a person it sent without a name is read. */
+  private async userNames(people: { id: string; name: string }[]): Promise<Map<string, string>> {
+    const out = new Map(people.filter((p) => isGuid(p.id) && p.name).map((p) => [p.id, p.name] as const));
+    const want = [...new Set(people.map((p) => p.id).filter((id) => isGuid(id) && !out.has(id)))];
     for (let i = 0; i < want.length; i += 40) {
       const chunk = want.slice(i, i + 40);
       const rows = await readAll("Users", (o) => SystemusersService.getAll(o), { select: ["systemuserid", "fullname"], filter: chunk.map((id) => `systemuserid eq ${id}`).join(" or ") });
@@ -77,19 +83,26 @@ export class DataverseOperationsRepository implements OperationsRepository {
     return out;
   }
 
-  async load(): Promise<Operations> {
-    const setup = await this.setup.current();
+  async load(monthKnown?: Promise<unknown>): Promise<Operations> {
+    // Read alongside the setup, not after it: the setup is only needed to put the rows together.
+    const [setup, dailyRows, alertRows, actionRows, logRows, ruleRows] = await Promise.all([
+      this.setup.current(),
+      readAll("Daily results", (o) => Ilc_dailystatusesService.getAll(o), { select: ["ilc_dailystatusid", "_ilc_limitruleid_value", "ilc_statusdate", "ilc_lastrefresh", "ilc_patientsornights", "ilc_charge", "ilc_limitamount", "ilc_average", "ilc_headroom", "ilc_utilizationpercent", "ilc_loss", "ilc_statustodayst", "ilc_statusexpected", "ilc_expectedpatientsornightsatmonthend", "ilc_expectedcharge", "ilc_isrushday"], filter: "statecode eq 0" }),
+      readAll("Alerts", (o) => Ilc_alertsService.getAll(o), { select: ["ilc_alertid", "ilc_alertname", "_ilc_dailystatusid_value", "_ilc_alertsubscriptionid_value", "_ilc_scenarioruleid_value", "ilc_alertdate", "ilc_severity", "ilc_triggertext", "_ilc_ackby_value", "ilc_ackon"], filter: "statecode eq 0" }),
+      readAll("Actions", (o) => Ilc_actionsService.getAll(o), { select: ["ilc_actionid", "ilc_actionname", "_ilc_limitruleid_value", "_ilc_actiontypeid_value", "_ilc_alertid_value", "ilc_specialtyid", "ilc_doctorid", "ilc_diagnosiscode", "ilc_servicecode", "ilc_direction", "_ilc_ownerteamid_value", "ilc_ownerteam", "_ilc_assignedto_value", "ilc_duedate", "ilc_status", "ilc_outcome", "ilc_averagebefore", "createdon", "_createdby_value"], filter: "statecode eq 0" }),
+      readAll("Activity log", (o) => Ilc_changelogsService.getAll(o), { select: ["ilc_changelogid", "ilc_tablename", "ilc_recordid", "ilc_fieldname", "ilc_oldvalue", "ilc_newvalue", "_ilc_changedby_value", "ilc_changedon", "ilc_eventtype", "ilc_note", "createdon"], orderBy: ["createdon desc"], top: 3000 }),
+      // Alerts of scenario rules show the rule's name and suggest its action. A problem with the rules must not stop the alerts.
+      readAll("Scenario rules", (o) => Ilc_scenariorulesService.getAll(o), { select: ["ilc_scenarioruleid", "ilc_name", "_ilc_actiontypeid_value", "_ilc_sendtoteamid_value"] }).catch((e) => { console.warn("Scenario rule names could not be read", e); return []; }),
+      // The days below are days of the month on the screens.
+      monthKnown,
+    ]);
     const rules = new Map(setup.rules.map((r) => [r.id, r] as const));
     const subs = new Map(setup.subscriptions.map((s) => [s.id, s] as const));
     const ruleOf = (guid: string | undefined | null): LimitRule | undefined => (guid ? rules.get(this.setup.ruleIds.show(guid)) : undefined);
-
-    const [dailyRows, alertRows, actionRows, logRows] = await Promise.all([
-      readAll("Daily results", (o) => Ilc_dailystatusesService.getAll(o), { select: ["ilc_dailystatusid", "_ilc_limitruleid_value", "ilc_statusdate", "ilc_lastrefresh", "ilc_patientsornights", "ilc_charge", "ilc_limitamount", "ilc_average", "ilc_headroom", "ilc_utilizationpercent", "ilc_loss", "ilc_statustodayst", "ilc_statusexpected", "ilc_expectedpatientsornightsatmonthend", "ilc_expectedcharge", "ilc_isrushday"], filter: "statecode eq 0" }),
-      readAll("Alerts", (o) => Ilc_alertsService.getAll(o), { select: ["ilc_alertid", "ilc_alertname", "_ilc_dailystatusid_value", "_ilc_alertsubscriptionid_value", "_ilc_scenarioruleid_value", "ilc_alertdate", "ilc_severity", "ilc_triggertext", "_ilc_ackby_value", "ilc_ackon"], filter: "statecode eq 0" }),
-      readAll("Actions", (o) => Ilc_actionsService.getAll(o), { select: ["ilc_actionid", "ilc_actionname", "_ilc_limitruleid_value", "_ilc_actiontypeid_value", "_ilc_alertid_value", "ilc_specialtyid", "ilc_doctorid", "ilc_diagnosiscode", "ilc_servicecode", "ilc_direction", "ilc_ownerteam", "_ilc_assignedto_value", "ilc_duedate", "ilc_status", "ilc_outcome", "ilc_averagebefore", "createdon", "_createdby_value"], filter: "statecode eq 0" }),
-      readAll("Activity log", (o) => Ilc_changelogsService.getAll(o), { select: ["ilc_changelogid", "ilc_tablename", "ilc_recordid", "ilc_fieldname", "ilc_oldvalue", "ilc_newvalue", "_ilc_changedby_value", "ilc_changedon", "ilc_eventtype", "ilc_note", "createdon"], orderBy: ["createdon desc"], top: 3000 }),
+    const names = await this.userNames([
+      ...alertRows.map((r) => personOf(r, "_ilc_ackby_value")), ...actionRows.flatMap((r) => [personOf(r, "_ilc_assignedto_value"), personOf(r, "_createdby_value")]),
+      ...logRows.map((r) => personOf(r, "_ilc_changedby_value")),
     ]);
-    const names = await this.userNames([...alertRows.map((r) => r._ilc_ackby_value), ...actionRows.flatMap((r) => [r._ilc_assignedto_value, r._createdby_value]), ...logRows.map((r) => r._ilc_changedby_value)]);
     const who = (guid: string | undefined | null, fallback: string) => (guid && names.get(guid)) || fallback;
 
     const daily: DailyResult[] = [];
@@ -110,24 +123,20 @@ export class DataverseOperationsRepository implements OperationsRepository {
 
     const alerts: Alert[] = [];
     const acks: Record<string, Acknowledgement> = {};
-    // Alerts of scenario rules have no daily result. A problem with the rule names must not stop the other alerts.
+    // Alerts of scenario rules have no daily result.
     const ruleAlerts: RuleAlert[] = [];
-    const ruleNames = new Map<string, string>();
-    if (alertRows.some((r) => scenarioRuleOf(r))) {
-      try {
-        for (const x of await readAll("Scenario rules", (o) => Ilc_scenariorulesService.getAll(o), { select: ["ilc_scenarioruleid", "ilc_name"] })) ruleNames.set(x.ilc_scenarioruleid, text(x.ilc_name));
-      } catch (e) {
-        console.warn("Scenario rule names could not be read", e);
-      }
-    }
+    const ruleById = new Map(ruleRows.map((x) => [x.ilc_scenarioruleid, x] as const));
     alertRows.forEach((r) => {
       const scenarioRule = scenarioRuleOf(r);
       if (scenarioRule) {
         const severity = Number(r.ilc_severity), date = dateOnly(r.ilc_alertdate);
         const direction = severity === ABOVE_TARGET ? "above" : severity === BELOW_TARGET ? "below" : null;
         if (!direction || !date || !inMonth(isoToDay(date))) return;
-        const id = this.alertIds.show(r.ilc_alertid, r.ilc_alertname);
-        ruleAlerts.push({ id, direction, ruleName: ruleNames.get(scenarioRule) || "Scenario rule", day: isoToDay(date), trigger: text(r.ilc_triggertext) });
+        const id = this.alertIds.show(r.ilc_alertid, r.ilc_alertname), from = ruleById.get(scenarioRule);
+        ruleAlerts.push({
+          id, direction, ruleName: text(from?.ilc_name) || "Scenario rule", actionTypeId: from?._ilc_actiontypeid_value || "", sendTo: from?._ilc_sendtoteamid_value || "",
+          day: isoToDay(date), trigger: text(r.ilc_triggertext),
+        });
         const ack = when(r.ilc_ackon);
         if (ack) acks[id] = { by: who(r._ilc_ackby_value, "Someone"), at: ack.at, day: Math.min(Math.max(ack.day, 1), DIM) };
         return;
@@ -147,6 +156,9 @@ export class DataverseOperationsRepository implements OperationsRepository {
       if (ack) acks[id] = { by: who(r._ilc_ackby_value, "Someone"), at: ack.at, day: Math.min(Math.max(ack.day, 1), DIM) };
     });
 
+    // The team is the lookup; the old choice is read only for a row without one.
+    const teamOf = (r: { _ilc_ownerteamid_value?: string; ilc_ownerteam?: number }) =>
+      (setup.teams.find((t) => t.id === r._ilc_ownerteamid_value) ?? setup.teams.find((t) => t.legacy != null && t.legacy === numOrNull(r.ilc_ownerteam)))?.id;
     const actions: Action[] = [];
     actionRows.forEach((r) => {
       const rule = ruleOf(r._ilc_limitruleid_value), type = setup.actionTypes.find((t) => t.id === r._ilc_actiontypeid_value), status = ACTION_STATUS.value(r.ilc_status);
@@ -159,7 +171,7 @@ export class DataverseOperationsRepository implements OperationsRepository {
       if (text(r.ilc_servicecode).trim()) scope.svc = text(r.ilc_servicecode).trim();
       actions.push({
         id: this.actionIds.show(r.ilc_actionid, r.ilc_actionname), ruleId: rule.id, alertId: r._ilc_alertid_value ? this.alertIds.show(r._ilc_alertid_value) : null,
-        accountId: rule.accountId, buId: rule.buId, group: rule.group, type: type.name, owner: ACTION_OWNER.value(r.ilc_ownerteam) ?? type.owner, scope,
+        accountId: rule.accountId, buId: rule.buId, group: rule.group, type: type.name, owner: teamOf(r) ?? type.owner, scope,
         direction: dir === "Either" ? "" : dir, segment: "", assigned: who(r._ilc_assignedto_value, ""), due: dateOnly(r.ilc_duedate) || "", status, note: text(r.ilc_outcome),
         createdDay: created ? Math.min(Math.max(created.day, 1), DIM) : 1, before: numOrNull(r.ilc_averagebefore),
         history: [{ status, by: who(r._createdby_value, "—"), at: created?.at || "—" }],
@@ -204,6 +216,8 @@ export class DataverseOperationsRepository implements OperationsRepository {
     const ruleGuid = this.setup.ruleIds.guid(a.ruleId);
     if (!type || !isGuid(type.id)) throw new Error(`The action type "${a.type}" is not in Dataverse.`);
     if (!ruleGuid) throw new Error("This action has no limit rule in force on its date, so it cannot be saved.");
+    const team = setup.teams.find((t) => t.id === a.owner);
+    if (!team) throw new Error("The owner team of this action is not in the Team table. Choose a team.");
     const alertGuid = a.alertId ? this.alertIds.guid(a.alertId) : undefined;
     const assigned = a.assigned.trim() ? await this.userByName(a.assigned.trim()) : null;
     // The action's name column is Dataverse's own autonumber (AC-001, AC-002…): the app never sends it, so it is never overwritten.
@@ -211,7 +225,9 @@ export class DataverseOperationsRepository implements OperationsRepository {
       "ilc_LimitRuleID@odata.bind": bind("ilc_limitrules", ruleGuid), "ilc_ActionTypeID@odata.bind": bind("ilc_actiontypes", type.id),
       "ilc_AlertID@odata.bind": alertGuid ? bind("ilc_alerts", alertGuid) : null, "ilc_AssignedTo@odata.bind": assigned ? bind("systemusers", assigned) : null,
       ilc_specialtyid: a.scope.spec ?? null, ilc_doctorid: a.scope.doc ?? null, ilc_diagnosiscode: a.scope.dx ?? null, ilc_servicecode: a.scope.svc ?? null,
-      ilc_direction: ACTION_DIRECTION.code(a.direction === "" ? "Either" : a.direction), ilc_ownerteam: ACTION_OWNER.code(a.owner), ilc_duedate: a.due,
+      ilc_direction: ACTION_DIRECTION.code(a.direction === "" ? "Either" : a.direction), 
+      // The old choice is still written for the flows that read it; a team added later has no value there.
+      "ilc_OwnerTeamId@odata.bind": bind("ilc_teams", team.id), ilc_ownerteam: team.legacy, ilc_duedate: a.due,
       ilc_status: ACTION_STATUS.code(a.status), ilc_outcome: a.note ? trunc(a.note, 4000) : null, ilc_averagebefore: a.before,
     });
   }
@@ -246,7 +262,7 @@ export class DataverseOperationsRepository implements OperationsRepository {
     if (guid) { must("Action", await Ilc_actionsService.update(guid, fields)); return undefined; }
     // A new row: lookups that are empty are simply not sent.
     const create = { ...fields } as Record<string, unknown>;
-    ["ilc_AlertID@odata.bind", "ilc_AssignedTo@odata.bind", "ilc_specialtyid", "ilc_doctorid", "ilc_diagnosiscode", "ilc_servicecode", "ilc_outcome", "ilc_averagebefore"].forEach((k) => { if (create[k] == null) delete create[k]; });
+    ["ilc_AlertID@odata.bind", "ilc_AssignedTo@odata.bind", "ilc_ownerteam", "ilc_specialtyid", "ilc_doctorid", "ilc_diagnosiscode", "ilc_servicecode", "ilc_outcome", "ilc_averagebefore"].forEach((k) => { if (create[k] == null) delete create[k]; });
     const made = must("Action", await Ilc_actionsService.create(create as unknown as Ilc_actionsBase));
     // The number is given by Dataverse when the row is created: take it from the answer, or read it back.
     let name = text(made.ilc_actionname);

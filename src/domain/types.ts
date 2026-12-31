@@ -46,6 +46,7 @@ export interface Account {
   /** Exact Dotcare account code. Required and unique in Setup. */
   dotcareCode: string;
   active: boolean;
+  /** Code of the owner team. */
   ownerTeam: string;
 }
 
@@ -192,9 +193,30 @@ export interface RowAlertDraft extends Pick<AlertSubscription, "accountId" | "bu
   };
 }
 
+/** A team (Dataverse ilc_team): it owns actions and receives alerts. */
+export interface Team {
+  id: string;
+  name: string;
+  /** Unique and fixed once saved: roles and flows find the team by it. */
+  code: string;
+  active: boolean;
+  teamsChatId: string;
+  /** Its value in the old Owner team choice. Null for a team added after the choice was replaced. */
+  legacy: number | null;
+}
+/** A person in a team (Dataverse ilc_teammember). */
+export interface TeamMember {
+  id: string;
+  teamId: string;
+  userId: string;
+  userName: string;
+  active: boolean;
+}
+
 export interface ActionType {
   id: string;
   name: string;
+  /** Id of the owner team. */
   owner: string;
   scope: ScopeField[];
   direction: "Increase" | "Decrease" | "Both";
@@ -231,7 +253,7 @@ export interface PlanningAssumptions {
 }
 
 export type ActivityEvent =
-  | "Rule changed" | "Setting changed" | "Subscription added" | "Subscription changed" | "Subscription removed" | "Scenario rule added" | "Scenario rule changed"
+  | "Rule changed" | "Setting changed" | "Subscription added" | "Subscription changed" | "Subscription removed" | "Scenario rule added" | "Scenario rule changed" | "Exclusion added" | "Exclusion changed"
   | "Alert raised" | "Alert acknowledged" | "Action created" | "Action status changed" | "Action reassigned" | "Message sent";
 
 /** One Activity log row (read only for everyone). Setup changes keep the old and the new value. */
@@ -272,6 +294,9 @@ export interface Setup {
   defaults: ThresholdDefaults;
   subscriptions: AlertSubscription[];
   actionTypes: ActionType[];
+  /** Every team, inactive ones too (their old actions still show the name). */
+  teams: Team[];
+  teamMembers: TeamMember[];
   general: GeneralSettings;
   duplicateAttempts: DuplicateCodeAttempt[];
   /** Rows that exist in Dataverse but could not be used (for example a rule without a limit group), one sentence each. */
@@ -505,6 +530,7 @@ export interface Action {
   buId: string;
   group: LimitGroup;
   type: string;
+  /** Id of the owner team. */
   owner: string;
   scope: Scope;
   direction: "Increase" | "Decrease" | "";
@@ -592,6 +618,9 @@ export interface RuleAlert {
   id: string;
   direction: "above" | "below";
   ruleName: string;
+  /** The action type the rule suggests, and the team its alerts go to (ids; empty: none chosen). */
+  actionTypeId: string;
+  sendTo: string;
   /** Day of the month. */
   day: number;
   trigger: string;

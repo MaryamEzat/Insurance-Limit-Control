@@ -250,6 +250,22 @@
           "x-ms-optionsetdisplayname": "Owner Team",
           "x-ms-optionSetType": "Picklist"
         },
+        "ilc_ownerteamid": {
+          "type": "string",
+          "title": "Owner team (table)",
+          "x-ms-dataverse-attribute": "ilc_ownerteamid",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "ilc_OwnerTeamId"
+        },
+        "ilc_ownerteamidname": {
+          "type": "string",
+          "title": "ilc_ownerteamidname",
+          "x-ms-dataverse-attribute": "ilc_ownerteamidname",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "ilc_OwnerTeamIdName",
+          "x-ms-read-only": true,
+          "maxLength": 200
+        },
         "ilc_ownerteamname": {
           "type": "string",
           "title": "ilc_ownerteamname",

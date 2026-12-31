@@ -45,8 +45,9 @@ function LinePatients() {
   const openPatient = (code: string) => c.deepen("Patients").set("linePatient", code);
   const pts: LinePt[] = useMemo(() => {
     const codes = new Set(shared.codes.filter((x) => !x.deactivated && x.accountId === c.sel.accountId && x.group === (nights ? "INP_ICU" : "OPD_ER")).map((x) => x.code.toLowerCase()));
-    const all: InpatientLine[] = exclude(inScope(nights ? shared.set.inp : shared.set.opd, c.sel.accountId, c.sel.buId), codes).filter((l) => l.at.slice(0, 10) <= to);
-    const lines = (g === "OPD_ER" ? all : splitInpatient(all)[g].lines) as (ServiceLine & { at: string })[];
+    const all: InpatientLine[] = exclude(inScope(nights ? shared.set.inp : shared.set.opd, c.sel.accountId, c.sel.buId), codes);
+    // The days are picked after the split: a visit is judged as a whole.
+    const lines = (g === "OPD_ER" ? all : splitInpatient(all)[g].lines).filter((l) => l.at.slice(0, 10) <= to);
     const by = new Map<string, { depts: Set<string>; visits: Set<string>; nights: Set<string>; charge: number; spec: Map<string, number>; doc: Map<string, number>; lines: LinePt["lines"] }>();
     const add = (m: Map<string, number>, k: string, v: number) => { if (k) m.set(k, (m.get(k) || 0) + v); };
     lines.forEach((l) => {

@@ -5,7 +5,9 @@ import { pathText } from "../../../domain/engine/drill";
 import { subscriptionsFor } from "../../../domain/engine/alerts";
 import { avg, int, pct } from "../../../domain/format";
 import type { AlertTab } from "../../../domain/permissions";
+import { SHOW_SUBSCRIPTIONS } from "../../../domain/permissions";
 import type { Action, Alert, AlertType, RuleAlert } from "../../../domain/types";
+import { isTeam, TEAM_CODE } from "../../../domain/teams";
 import { useData, useViewState } from "../../../state/AppStore";
 import { Icon } from "../../icons";
 import { AlertTypeChip, Button, Card, Chip, Empty, HintIcon, Tip, PageHead, QuickChips, SearchBox, Select } from "../../components/primitives";
@@ -25,6 +27,16 @@ type Chosen = AlertType | RuleAlert["direction"] | "all" | "open";
 
 /** The filter chips read from the whole to the part: All, Open, then the alert types, the most serious first. */
 const CHIP_ORDER: AlertType[] = ["overLimit", "warning", "expectedOverLimit", "expectedWarning"];
+
+/**
+ * A new action on the alert of a scenario rule (OPD & ER of the selected account and unit). A rule with an action type
+ * suggests it, with the team the rule sends to (else the type's own team); the due date follows from the type.
+ */
+function actOnRuleAlert(c: ReturnType<typeof useData>, a: RuleAlert) {
+  const { accountId, buId } = c.sel;
+  c.select(accountId, buId, "OPD_ER");
+  c.setActionDraft({ alertId: a.id, accountId, buId, group: "OPD_ER", scope: {}, direction: a.direction === "above" ? "Decrease" : "Increase", ...(a.actionTypeId ? { typeId: a.actionTypeId, owner: a.sendTo } : {}) });
+}
 
 function useScopeToggle(key: string) {
   const c = useData();
@@ -56,7 +68,7 @@ export function Alerts() {
   const ruleDetail = !subsTab && alertId ? (c.data.ops.ruleAlerts || []).find((a) => a.id === alertId) : undefined;
   if (ruleDetail) return <RuleAlertDetail a={ruleDetail} />;
   const tabs: { id: AlertTab | "subscriptions"; label: string; n?: number }[] = c.perms.tabs.map((t) => ({ id: t, label: t === "alerts" ? "Alerts" : TAB_NAME[t], n: t === "alerts" ? c.openAlerts : t === "tasks" ? c.tasks.filter((x) => x.status === "Open").length : undefined }));
-  if (c.perms.editSetup) tabs.push({ id: "subscriptions", label: "Subscriptions", n: c.data.setup.subscriptions.filter((s) => s.active).length });
+  if (c.perms.screens.includes("subscriptions")) tabs.push({ id: "subscriptions", label: "Subscriptions", n: c.data.setup.subscriptions.filter((s) => s.active).length });
   if (hasRules) tabs.push({ id: "rules", label: TAB_NAME.rules });
   const current = subsTab ? "subscriptions" : tab;
   const open = (id: AlertTab | "subscriptions") => {
@@ -88,7 +100,7 @@ export function Actions() {
   const c = useData();
   const { all, mine, toggle } = useScopeToggle("all6");
   const inScope = (o: { buId?: string }) => !c.role.buId || o.buId === c.role.buId;
-  const list = c.data.ops.actions.filter((a) => inScope(a) && (!c.perms.team || c.perms.insurance || a.owner === c.perms.team));
+  const list = c.data.ops.actions.filter((a) => inScope(a) && (!c.perms.teams.length || c.perms.insurance || isTeam(c.data.setup.teams, a.owner, c.perms.teams)));
   return (
     <>
       <PageHead title="Actions">
@@ -131,28 +143,28 @@ function AlertsTab({ all, toggle, mine, list }: { all: boolean; toggle: React.Re
       </div>
       {!rows.length ? <Empty title={type === "open" && !q ? "No open alerts" : "No alerts match"} icon="bell">{q ? "Nothing matches your search. Clear it or try another word." : type === "open" && scoped.length + ruleScoped.length > 0 ? "Every alert in this view has been acknowledged." : `No alerts for this filter up to ${fmtDay(c.asof)}.`}</Empty> : (
         <>
-          <div className="tw"><table className="dt" data-alerts><thead><tr><th>Alert</th><th>Date</th><th>Type</th><th>Where</th><th>Trigger</th><th>Acknowledge</th><th></th></tr></thead>
+          <div className="tw"><table className="dt" data-alerts><thead><tr><th>Date</th><th>Type</th><th>Where</th><th>Trigger</th><th>Acknowledge</th><th></th></tr></thead>
             <tbody>{pg.rows.map((row) => {
               if (row.rule) {
                 const r = row.rule, done = c.data.ops.acks[r.id];
                 return (
                   <tr key={r.id} data-alert={r.id}>
-                    <td className="code"><button type="button" className="link code" aria-label={"Open alert " + r.id} onClick={() => c.deepen("Alerts", true).set("alertId", r.id)}>{r.id}</button></td><td className="nw">{shortDay(r.day)}</td>
+                    <td className="nw">{shortDay(r.day)}</td>
                     <td><Chip tone={r.direction === "above" ? "warn" : "info"} sm>{RULE_LABEL[r.direction]}</Chip><span className="sub">Scenario rule</span></td>
                     <td>{GROUP_LABEL.OPD_ER}<b style={{ display: "block" }}>{r.ruleName}</b></td>
-                    <td style={{ maxWidth: 360 }}>{r.trigger}</td>
+                    <td style={{ maxWidth: 360 }}><button type="button" className="link" title="Open the alert" onClick={() => c.deepen("Alerts", true).set("alertId", r.id)}>{r.trigger || "Open alert"}</button></td>
                     <td>{done ? <span className="ack-done">✓ {done.by} · {shortDay(done.day)}</span> : c.perms.ack ? <Button size="xs" kind="primary" onClick={() => c.ack(r)}>Acknowledge</Button> : <Chip tone="info" sm>Open</Chip>}</td>
-                    <td></td>
+                    <td className="n">{c.perms.createAction && <Button size="xs" onClick={() => actOnRuleAlert(c, r)}>Create action</Button>}</td>
                   </tr>
                 );
               }
               const a = row.limit, k = c.data.ops.acks[a.id];
               return (
                 <tr key={a.id} data-alert={a.id}>
-                  <td className="code"><button type="button" className="link code" aria-label={"Open alert " + a.id} onClick={() => c.deepen("Alerts", true).set("alertId", a.id)}>{a.id}</button></td><td className="nw">{shortDay(a.day)}</td>
+                  <td className="nw">{shortDay(a.day)}</td>
                   <td><AlertTypeChip t={a.type} sm /><span className="sub" title={ALERT_EXPLAIN[a.type]}>{a.scope ? "Month to date · level" : isExpected(a.type) ? "Forecast" : "Month to date"}</span></td>
                   <td>{where(a)}{a.scope && <b style={{ display: "block" }}>{pathText(a.scope, valName)}</b>}</td>
-                  <td style={{ maxWidth: 360 }}>{a.trigger}</td>
+                  <td style={{ maxWidth: 360 }}><button type="button" className="link" title="Open the alert" onClick={() => c.deepen("Alerts", true).set("alertId", a.id)}>{a.trigger || "Open alert"}</button></td>
                   <td>{k ? <span className="ack-done">✓ {k.by} · {shortDay(k.day)}</span> : c.perms.ack ? <Button size="xs" kind="primary" onClick={() => c.ack(a)}>Acknowledge</Button> : <Chip tone="info" sm>Open</Chip>}</td>
                   <td className="n">{c.perms.createAction && <Button size="xs" onClick={() => { c.select(a.accountId, a.buId, a.group); c.setActionDraft({ alertId: a.id, accountId: a.accountId, buId: a.buId, group: a.group, scope: a.scope || {}, level: !!a.scope, direction: a.scope ? "Decrease" : "" }); }}>Create action</Button>}</td>
                 </tr>
@@ -172,35 +184,34 @@ function ActionsTab({ all, toggle, mine, list }: { all: boolean; toggle: React.R
   const [q, setQ] = useViewState("q5", "");
   const [team, setTeam] = useViewState("team5", "");
   const today = iso(c.asof);
-  const teams = [...new Set(list.map((a) => a.owner))].sort();
+  const teams = [...new Set(list.map((a) => a.owner))].map((id) => [id, c.names.team(id)] as [string, string]).sort((a, b) => a[1].localeCompare(b[1]));
   const scoped = list.filter((a) => (all || mine(a)) && (!team || a.owner === team));
   const isOpen = (a: Action) => a.status !== "Done" && a.status !== "Not feasible";
-  const shown = scoped.filter((a) => (st === "all" ? true : st === "open" ? isOpen(a) : st === "done" ? !isOpen(a) : isOpen(a) && a.due < today) && (!q || (a.id + a.type + a.owner + pathText(a.scope, valName)).toLowerCase().includes(q.toLowerCase())));
+  const shown = scoped.filter((a) => (st === "all" ? true : st === "open" ? isOpen(a) : st === "done" ? !isOpen(a) : isOpen(a) && a.due < today) && (!q || (a.id + a.type + c.names.team(a.owner) + pathText(a.scope, valName)).toLowerCase().includes(q.toLowerCase())));
   const pg = usePagination(shown, st + "|" + q + "|" + team);
   // The owner team works its actions: the person assigned, or a member of the owner team (of the same business unit). Admin can always update.
-  const canWork = (a: Action) => c.perms.editSetup || (!!a.assigned && a.assigned === c.userName) || (c.perms.team === a.owner && (!c.role.buId || a.buId === c.role.buId));
+  const canWork = (a: Action) => c.perms.editSetup || (!!a.assigned && a.assigned === c.userName) || (isTeam(c.data.setup.teams, a.owner, c.perms.teams) && (!c.role.buId || a.buId === c.role.buId));
   return (
     <div>
       <div className="toolbar">
         <QuickChips value={st} onChange={setSt} items={[["all", "All", scoped.length], ["open", "Open", scoped.filter(isOpen).length], ["late", "Past due", scoped.filter((a) => isOpen(a) && a.due < today).length], ["done", "Closed", scoped.filter((a) => !isOpen(a)).length]]} />
         <div className="grow" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
           <SearchBox value={q} onChange={setQ} placeholder="Search action, owner or level" />
-          {teams.length > 1 && <Select label="Owner team" value={team} onChange={setTeam} options={[["", "All teams"] as [string, string]].concat(teams.map((t) => [t, t] as [string, string]))} />}
+          {teams.length > 1 && <Select label="Owner team" value={team} onChange={setTeam} options={[["", "All teams"] as [string, string]].concat(teams)} />}
           {toggle}
           <HintIcon text="Average after shows from the day after the action." />
         </div>
       </div>
       {!shown.length ? <Empty title="No actions match" icon="target">{c.perms.createAction ? "Add actions from a Drill-down row or an alert." : "Actions assigned to your team appear here."}</Empty> : (
         <>
-        <div className="tw"><table className="dt" data-actions><thead><tr><th>Action</th><th>Action and where</th><th>Rule</th><th>Owner</th><th>Due</th><th>Status</th><th className="n">Average before</th><th className="n">Average after</th><th></th></tr></thead>
+        <div className="tw"><table className="dt" data-actions><thead><tr><th>Action and where</th><th>Rule</th><th>Owner</th><th>Due</th><th>Status</th><th className="n">Average before</th><th className="n">Average after</th><th></th></tr></thead>
           <tbody>{pg.rows.map((a) => {
             const aft = c.asof > a.createdDay ? c.avgAt(a, c.asof) : null, late = isOpen(a) && a.due < today;
             return (
               <tr key={a.id}>
-                <td className="nw"><span className="code">{a.id}</span>{a.alertId && <span className="sub">from {a.alertId}</span>}</td>
-                <td>{a.type}{pathText(a.scope, valName) && <b style={{ display: "block" }}>{c.perms.cuts.includes("doc") || !a.scope.doc ? pathText(a.scope, valName) : (["spec", "dx"] as const).filter((k) => a.scope[k]).map((k) => FIELD[k] + ": " + a.scope[k]).join(" · ")}</b>}<span className="sub">{[a.direction, a.segment && "segment: " + a.segment].filter(Boolean).join(" · ")}</span>{a.note && <span className="sub">Outcome: {a.note}</span>}</td>
+                <td>{a.type}{pathText(a.scope, valName) && <b style={{ display: "block" }}>{c.perms.cuts.includes("doc") || !a.scope.doc ? pathText(a.scope, valName) : (["spec", "dx"] as const).filter((k) => a.scope[k]).map((k) => FIELD[k] + ": " + a.scope[k]).join(" · ")}</b>}<span className="sub">{[a.direction, a.segment && "segment: " + a.segment].filter(Boolean).join(" · ")}</span>{a.alertId && <span className="sub">From alert {a.alertId}</span>}{a.note && <span className="sub">Outcome: {a.note}</span>}</td>
                 <td>{c.names.account(a.accountId)} · {c.names.bu(a.buId)} · {GROUP_LABEL[a.group]}</td>
-                <td>{a.owner}{a.assigned && <span className="sub">{a.assigned}</span>}</td>
+                <td>{c.names.team(a.owner)}{a.assigned && <span className="sub">{a.assigned}</span>}</td>
                 <td className="nw">{fmtISO(a.due)}{late && <span className="sub t-red">Past due</span>}</td>
                 <td><Chip tone={a.status === "Done" ? "ok" : a.status === "Not feasible" ? "muted" : a.status === "Open" ? "info" : "warn"} sm>{a.status}</Chip></td>
                 <td className="n">{avg(a.before)}</td><td className="n">{avg(aft)}</td>
@@ -218,7 +229,7 @@ function ActionsTab({ all, toggle, mine, list }: { all: boolean; toggle: React.R
 
 function TasksTab() {
   const c = useData();
-  const cc = c.data.ops.actions.filter((a) => a.owner === "Contact Center");
+  const cc = c.data.ops.actions.filter((a) => isTeam(c.data.setup.teams, a.owner, [TEAM_CODE.contactCenter]));
   const jr = Object.values(c.data.ops.nextMonthRequests).sort((a, b) => (a.id < b.id ? -1 : 1));
   return (
     <div>
@@ -243,21 +254,37 @@ function TasksTab() {
  * who received it through Alert subscriptions, acknowledgement and the actions taken on it.
  */
 function RuleAlertDetail({ a }: { a: RuleAlert }) {
-  const c = useData(), k = c.data.ops.acks[a.id];
+  const c = useData(), k = c.data.ops.acks[a.id], type = c.data.setup.actionTypes.find((t) => t.id === a.actionTypeId);
   return (
     <>
       <PageHead eyebrow="Alerts" title={`${RULE_LABEL[a.direction]} · ${a.id}`} sub={`${GROUP_LABEL.OPD_ER} · ${a.ruleName}. Raised on ${fmtDay(a.day)}.`}>
         {!k && c.perms.ack && <Button kind="primary" icon="check" onClick={() => c.ack(a)}>Acknowledge</Button>}
+        {c.perms.createAction && <Button icon="plus" onClick={() => actOnRuleAlert(c, a)}>Create action</Button>}
       </PageHead>
       <Card title="What happened" icon="alert" sub="Raised by a scenario rule">
         <dl className="list-kv" data-alert-detail>
           <dt>Type</dt><dd><Chip tone={a.direction === "above" ? "warn" : "info"}>{RULE_LABEL[a.direction]}</Chip></dd>
           <dt>Scenario rule</dt><dd>{a.ruleName}</dd>
           <dt>Trigger</dt><dd>{a.trigger}</dd>
+          {type && <><dt>Suggested action</dt><dd>{type.name}</dd></>}
           <dt>Acknowledge</dt><dd>{k ? <span className="ack-done">✓ {k.by} · {shortDay(k.day)}</span> : <Chip tone="info" sm>Open</Chip>}</dd>
         </dl>
       </Card>
+      <AlertActions id={a.id} />
     </>
+  );
+}
+
+/** The actions taken on an alert. */
+function AlertActions({ id }: { id: string }) {
+  const c = useData(), acts = c.data.ops.actions.filter((x) => x.alertId === id);
+  return (
+    <Card title="Actions on this alert" icon="target">
+      {!acts.length ? <Empty title="No actions yet" icon="target">{c.perms.createAction ? "Create an action to assign follow-up to a team." : "Actions created from this alert appear here."}</Empty> : (
+        <div className="tw"><table className="dt compact" data-alert-actions><thead><tr><th>Action</th><th>Type</th><th>Owner</th><th>Due</th><th>Status</th></tr></thead>
+          <tbody>{acts.map((x) => <tr key={x.id}><td className="code">{x.id}</td><td>{x.type}</td><td>{c.names.team(x.owner)}</td><td className="nw">{fmtISO(x.due)}</td><td><Chip tone={x.status === "Done" ? "ok" : x.status === "Not feasible" ? "muted" : x.status === "Open" ? "info" : "warn"} sm>{x.status}</Chip></td></tr>)}</tbody></table></div>
+      )}
+    </Card>
   );
 }
 
@@ -266,7 +293,6 @@ function AlertDetail({ a }: { a: Alert }) {
   const k = c.data.ops.acks[a.id], exp = isExpected(a.type);
   const where = `${c.names.account(a.accountId)} · ${c.names.bu(a.buId)} · ${GROUP_LABEL[a.group]}`;
   const rule = c.data.setup.rules.find((r) => r.id === a.ruleId);
-  const acts = c.data.ops.actions.filter((x) => x.alertId === a.id);
   return (
     <>
       <PageHead eyebrow="Alerts" title={`${ALERT_LABEL[a.type]} · ${a.id}`} sub={`${where}${a.scope ? " · " + pathText(a.scope, valName) : ""}. Raised on ${fmtDay(a.day)}.`}>
@@ -287,20 +313,15 @@ function AlertDetail({ a }: { a: Alert }) {
             <dt>Acknowledge</dt><dd>{k ? <span className="ack-done">✓ {k.by} · {shortDay(k.day)}</span> : <Chip tone="info" sm>Open</Chip>}</dd>
           </dl>
         </Card>
-        <Card title="Raised by" icon="bell">
+        {(SHOW_SUBSCRIPTIONS || subs.length > 0) && <Card title="Raised by" icon="bell">
           {!subs.length ? <Empty title="No subscription covers this alert" icon="bell">{c.perms.editSetup ? "Add one in Alerts › Subscriptions." : "An Admin sets this up in Alerts › Subscriptions."}</Empty> : (
             <div className="tw"><table className="dt compact" data-alert-recipients><thead><tr><th>Subscription</th><th>When</th></tr></thead>
               <tbody>{subs.map((s) => <tr key={s.id}><td>{SUBSCRIPTION_TYPE_LABEL[s.type]}<span className="sub">{s.id}{!s.active && " · closed after sending"}</span></td><td>{s.sendWhen ? ALERT_LABEL[s.sendWhen] : "—"}</td></tr>)}</tbody></table></div>
           )}
-          {c.perms.editSetup && <div style={{ marginTop: 10 }}><Button size="sm" icon="settings" onClick={() => c.go("subscriptions", true)}>Open subscriptions</Button></div>}
-        </Card>
+          {c.perms.screens.includes("subscriptions") && <div style={{ marginTop: 10 }}><Button size="sm" icon="settings" onClick={() => c.go("subscriptions", true)}>Open subscriptions</Button></div>}
+        </Card>}
       </div>
-      <Card title="Actions on this alert" icon="target">
-        {!acts.length ? <Empty title="No actions yet" icon="target">{c.perms.createAction ? "Create an action to assign follow-up to a team." : "Actions created from this alert appear here."}</Empty> : (
-          <div className="tw"><table className="dt compact" data-alert-actions><thead><tr><th>Action</th><th>Type</th><th>Owner</th><th>Due</th><th>Status</th></tr></thead>
-            <tbody>{acts.map((x) => <tr key={x.id}><td className="code">{x.id}</td><td>{x.type}</td><td>{x.owner}</td><td className="nw">{fmtISO(x.due)}</td><td><Chip tone={x.status === "Done" ? "ok" : x.status === "Not feasible" ? "muted" : x.status === "Open" ? "info" : "warn"} sm>{x.status}</Chip></td></tr>)}</tbody></table></div>
-        )}
-      </Card>
+      <AlertActions id={a.id} />
     </>
   );
 }

@@ -12,7 +12,7 @@ import { Ilc_scenarioruletargetsService } from "../../generated/services/Ilc_sce
 import type { Ilc_scenarioruletargetsBase } from "../../generated/models/Ilc_scenarioruletargetsModel";
 import { Ilc_targetsService } from "../../generated/services/Ilc_targetsService";
 import type { Ilc_scenariorulesBase } from "../../generated/models/Ilc_scenariorulesModel";
-import { asBase, bind, dateOnly, must, num, numOrNull, readAll, text, trunc } from "./common";
+import { asBase, bind, dateOnly, must, num, numOrNull, readAll, text, trunc, type Input } from "./common";
 
 export type LookAt = "Specialty" | "Doctor";
 export type Direction = "above" | "below";
@@ -28,6 +28,10 @@ export interface ScenarioRule {
   pct: number | null;
   average: number | null;
   minPatients: number;
+  /** Id of the team that gets the alerts of the rule; empty when none is chosen. */
+  sendTo: string;
+  /** Id of the action type suggested for an action on the rule's alerts; empty when none is chosen. */
+  actionTypeId: string;
   /** The chosen ilc_target rows (none = any), with the id of the link row of each. null: the links could not be read. */
   targets: { id: string; linkId: string; label: string }[] | null;
 }
@@ -69,7 +73,7 @@ export async function loadTargets(lookAt: LookAt): Promise<TargetRow[]> {
 
 export async function loadScenarioRules(): Promise<ScenarioRule[]> {
   const rows = await readAll("Scenario rules", (o) => Ilc_scenariorulesService.getAll(o), {
-    select: ["ilc_scenarioruleid", "ilc_name", "ilc_rulecode", "ilc_ison", "ilc_lookat", "ilc_direction", "ilc_targetpct", "ilc_averagefrom", "ilc_minpatients"],
+    select: ["ilc_scenarioruleid", "ilc_name", "ilc_rulecode", "ilc_ison", "ilc_lookat", "ilc_direction", "ilc_targetpct", "ilc_averagefrom", "ilc_minpatients", "_ilc_sendtoteamid_value", "_ilc_actiontypeid_value"],
     filter: "statecode eq 0",
   });
   // The link rows of every rule, and the names of the targets they point to.
@@ -94,7 +98,7 @@ export async function loadScenarioRules(): Promise<ScenarioRule[]> {
     return {
       id: r.ilc_scenarioruleid, name: text(r.ilc_name), code: text(r.ilc_rulecode), on: !!r.ilc_ison, lookAt,
       direction: Number(r.ilc_direction) === DIRECTION.below ? "below" : "above",
-      pct: numOrNull(r.ilc_targetpct), average: numOrNull(r.ilc_averagefrom), minPatients: num(r.ilc_minpatients), targets,
+      pct: numOrNull(r.ilc_targetpct), average: numOrNull(r.ilc_averagefrom), minPatients: num(r.ilc_minpatients), sendTo: r._ilc_sendtoteamid_value || "", actionTypeId: r._ilc_actiontypeid_value || "", targets,
     };
   });
   return rules.sort((a, b) => (a.code || "~").localeCompare(b.code || "~") || a.name.localeCompare(b.name));
@@ -115,15 +119,20 @@ export function matches(rows: TargetRow[], day: string, rule: Pick<ScenarioRule,
 
 /** Creates (no id) or updates a scenario rule row and returns its id. Its targets are written by saveRuleTargets. */
 export async function saveScenarioRule(rule: Omit<ScenarioRule, "id" | "targets">, id?: string): Promise<string> {
-  const fields = asBase<Ilc_scenariorulesBase>({
+  const fields: Input<Ilc_scenariorulesBase> = {
     ilc_name: rule.name, ilc_rulecode: rule.code || null, ilc_ison: rule.on, ilc_limitgroup: LIMIT_GROUP_OPD, ilc_lookat: LOOK_AT[rule.lookAt],
     ilc_direction: DIRECTION[rule.direction], ilc_targetpct: rule.pct, ilc_averagefrom: rule.average, ilc_minpatients: rule.minPatients,
-  });
+    "ilc_SendToTeamId@odata.bind": rule.sendTo ? bind("ilc_teams", rule.sendTo) : null,
+    "ilc_ActionTypeId@odata.bind": rule.actionTypeId ? bind("ilc_actiontypes", rule.actionTypeId) : null,
+  };
   if (id) {
-    must("Scenario rule", await Ilc_scenariorulesService.update(id, fields));
+    must("Scenario rule", await Ilc_scenariorulesService.update(id, asBase<Ilc_scenariorulesBase>(fields)));
     return id;
   }
-  return must("Scenario rule", await Ilc_scenariorulesService.create(fields)).ilc_scenarioruleid;
+  // A new row: an empty lookup is not sent.
+  if (!rule.sendTo) delete fields["ilc_SendToTeamId@odata.bind"];
+  if (!rule.actionTypeId) delete fields["ilc_ActionTypeId@odata.bind"];
+  return must("Scenario rule", await Ilc_scenariorulesService.create(asBase<Ilc_scenariorulesBase>(fields))).ilc_scenarioruleid;
 }
 
 export async function setScenarioRuleOn(id: string, on: boolean): Promise<void> {

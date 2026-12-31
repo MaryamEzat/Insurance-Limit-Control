@@ -45,6 +45,7 @@ export interface Ilc_actiontypesBase {
   ilc_levels?: Ilc_actiontypesilc_levels[];
   ilc_name: string;
   ilc_ownerteam: Ilc_actiontypesilc_ownerteam;
+  "ilc_OwnerTeamId@odata.bind"?: string;
   importsequencenumber?: number;
   overriddencreatedon?: string;
   statecode: Ilc_actiontypesstatecode;
@@ -62,6 +63,7 @@ export interface Ilc_actiontypes extends Ilc_actiontypesBase {
   ilc_activename?: string;
   ilc_directionname?: string;
   ilc_levelsname?: string;
+  ilc_ownerteamidname?: string;
   ilc_ownerteamname?: string;
   modifiedbyname?: string;
   modifiedbyyominame: string;
@@ -80,6 +82,8 @@ export interface Ilc_actiontypes extends Ilc_actiontypesBase {
   _createdby_value?: string;
   createdonbehalfby?: object;
   _createdonbehalfby_value?: string;
+  ilc_ownerteamid?: object;
+  _ilc_ownerteamid_value?: string;
   modifiedby?: object;
   _modifiedby_value?: string;
   modifiedonbehalfby?: object;

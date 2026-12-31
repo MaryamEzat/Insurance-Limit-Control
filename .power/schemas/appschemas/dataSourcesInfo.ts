@@ -138,6 +138,20 @@ export const dataSourcesInfo = {
     "dataSourceType": "Dataverse",
     "apis": {}
   },
+  "ilc_teammembers": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "ilc_teammemberid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "ilc_teams": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "ilc_teamid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
   "systemusers": {
     "tableId": "",
     "version": "",

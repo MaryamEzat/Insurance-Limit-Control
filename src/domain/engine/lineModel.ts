@@ -3,7 +3,7 @@
  * formulas as the patient-level data: the figures come from the lines, not from the SQL summary.
  *
  *   OPD & ER  one line = one charge line, counting unit = patient (a patient in OPD and ER counts once).
- *   INP, ICU  split by splitInpatient: a night is one patient on one date with an Accommodation line, in the unit
+ *   INP, ICU  split by splitInpatient: a night is one patient on one date with a paid Accommodation line, in the unit
  *             of that line. Every charge counts in its unit; only a line on a night counts that night.
  *
  * The lines have no account or business unit: they are given to the account and unit that is looked at.

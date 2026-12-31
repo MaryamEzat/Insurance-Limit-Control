@@ -8,7 +8,10 @@
  *   ilc_limitrule        one rule per account, business unit (lookup to the business unit table; empty = all business units)
  *                        and limit group. The old text column ilc_businessunitcode is no longer written.
  *   ilc_departmentgroup  source department code -> limit group (the primary column is the code)
- *   ilc_actiontype       owner team, levels (multi-select), direction, default due days
+ *   ilc_team             the teams (name, unique code, active, Teams chat ID). ilc_legacychoicevalue is the value of the old Owner team
+ *                        choice, which is still written next to the lookup because the flows read it.
+ *   ilc_teammember       one row per person per team
+ *   ilc_actiontype       owner team (old choice only: the table has no team lookup yet), levels (multi-select), direction, default due days
  *   ilc_alertsubscription  Type Alert or Daily summary; Send when is ONE alert type; a Daily summary is start-of-day
  *                          when its send time is before 12:00.
  *   ilc_subscriptionrecipient  one row per person per subscription (alternate key): lookups ilc_Alertsubscription and
@@ -25,7 +28,8 @@
 import { LIVE_ACCOUNT_NAMES } from "../../config/accounts";
 import { isoToDay } from "../../domain/calendar";
 import { summaryTypeAt } from "../../domain/constants";
-import type { Account, ActionType, AlertSubscription, DepartmentMapping, DuplicateCodeAttempt, GeneralSettings, LimitRule, Scope, ScopeField, Setup, ThresholdDefaults } from "../../domain/types";
+import { TEAM_CODE } from "../../domain/teams";
+import type { Account, ActionType, AlertSubscription, DepartmentMapping, DuplicateCodeAttempt, GeneralSettings, LimitRule, Scope, ScopeField, Setup, Team, TeamMember, ThresholdDefaults } from "../../domain/types";
 import { Cr301_accountsService } from "../../generated/services/Cr301_accountsService";
 import type { Cr301_accounts } from "../../generated/models/Cr301_accountsModel";
 import { Ilc_actiontypesService } from "../../generated/services/Ilc_actiontypesService";
@@ -34,6 +38,10 @@ import { Ilc_subscriptionrecipientsService } from "../../generated/services/Ilc_
 import { Ilc_departmentgroupsService } from "../../generated/services/Ilc_departmentgroupsService";
 import { Ilc_generalsettingsService } from "../../generated/services/Ilc_generalsettingsService";
 import { Ilc_limitrulesService } from "../../generated/services/Ilc_limitrulesService";
+import { Ilc_teamsService } from "../../generated/services/Ilc_teamsService";
+import { Ilc_teammembersService } from "../../generated/services/Ilc_teammembersService";
+import type { Ilc_teamsBase } from "../../generated/models/Ilc_teamsModel";
+import type { Ilc_teammembersBase } from "../../generated/models/Ilc_teammembersModel";
 import type { Ilc_actiontypesBase } from "../../generated/models/Ilc_actiontypesModel";
 import type { Ilc_alertsubscriptionsBase } from "../../generated/models/Ilc_alertsubscriptionsModel";
 import type { Ilc_subscriptionrecipientsBase } from "../../generated/models/Ilc_subscriptionrecipientsModel";
@@ -43,14 +51,14 @@ import type { Ilc_departmentgroupsBase } from "../../generated/models/Ilc_depart
 import type { Ilc_generalsettingsBase } from "../../generated/models/Ilc_generalsettingsModel";
 import type { Ilc_limitrulesBase } from "../../generated/models/Ilc_limitrulesModel";
 import type { SetupCollection, SetupRepository, SetupSingleton } from "../repositories";
-import { ACCOUNT_ACTIVE, ACTION_LEVEL, ACTION_TYPE_DIRECTION, ACTION_TYPE_OWNER, ACTION_TYPE_STATE, DEPARTMENT_GROUP, DEPARTMENT_STATE, RULE_GROUP, RULE_STATE, SEND_WHEN, SETTING_TYPE, SUBSCRIPTION_GROUP, SUBSCRIPTION_STATE, SUBSCRIPTION_TYPE, codesOf, type Direction, type SettingType } from "./choices";
-import { IdMap, asBase, bind, dateOnly, friendly, isGuid, must, num, readAll, text, trunc } from "./common";
+import { ACCOUNT_ACTIVE, ACTION_LEVEL, ACTION_TYPE_DIRECTION, ACTION_TYPE_STATE, DEPARTMENT_GROUP, DEPARTMENT_STATE, RULE_GROUP, RULE_STATE, SEND_WHEN, SETTING_TYPE, SUBSCRIPTION_GROUP, SUBSCRIPTION_STATE, SUBSCRIPTION_TYPE, codesOf, type Direction, type SettingType } from "./choices";
+import { IdMap, asBase, bind, dateOnly, friendly, isGuid, must, num, numOrNull, readAll, text, trunc, type Input } from "./common";
 import { NotConnectedError } from "./notConnected";
 
 /** The entity set of the Account table, used to write the Account lookup of a rule or a subscription. */
 const ACCOUNT_ENTITY_SET = "cr301_accounts";
 const ACCOUNT_SELECT = ["cr301_accountid", "cr301_acccountname", "cr301_accountcode", "statecode"];
-const toAccount = (r: Pick<Cr301_accounts, "cr301_accountid" | "cr301_acccountname" | "cr301_accountcode" | "statecode">): Account => ({ id: r.cr301_accountid, name: text(r.cr301_acccountname), dotcareCode: text(r.cr301_accountcode), active: r.statecode === ACCOUNT_ACTIVE, ownerTeam: "Insurance" });
+const toAccount = (r: Pick<Cr301_accounts, "cr301_accountid" | "cr301_acccountname" | "cr301_accountcode" | "statecode">): Account => ({ id: r.cr301_accountid, name: text(r.cr301_acccountname), dotcareCode: text(r.cr301_accountcode), active: r.statecode === ACCOUNT_ACTIVE, ownerTeam: TEAM_CODE.insurance });
 /** OData filter that keeps only the accounts the app loads by name (the Account table has about 11,900 rows). */
 const ACCOUNT_FILTER = LIVE_ACCOUNT_NAMES.map((n) => `cr301_acccountname eq '${n.replace(/'/g, "''")}'`).join(" or ");
 
@@ -104,32 +112,48 @@ export class DataverseSetupRepository implements SetupRepository {
   private fresh<T>(v: T): T { this.cache = null; return v; }
 
   private async read(): Promise<Setup> {
-    const [accountRows, ruleRows, deptRows, typeRows, settingRows, subRows, recipientRows] = await Promise.all([
+    const notes: string[] = [];
+    // A failed read of the teams is said in the notes and does not stop the figures; an action cannot be saved without its team.
+    const orNote = <T,>(what: string, rows: Promise<T[]>) => rows.catch((e): T[] => { notes.push(`${what} could not be read: ${friendly(e instanceof Error ? e.message : String(e))}`); return []; });
+    const [accountRows, ruleRows, deptRows, typeRows, settingRows, subRows, recipientRows, teamRows, memberRows] = await Promise.all([
       readAll("Accounts", (o) => Cr301_accountsService.getAll(o), { select: ACCOUNT_SELECT, filter: ACCOUNT_FILTER, orderBy: ["cr301_acccountname"] }),
       readAll("Limit rules", (o) => Ilc_limitrulesService.getAll(o), { select: ["ilc_limitruleid", "ilc_limitrulename", "_ilc_account_value", "_ilc_businessunit_value", "ilc_businessunitcode", "ilc_limitgroup", "ilc_limitamount", "ilc_amberatpercent", "ilc_redatpercent", "ilc_minimumsample", "ilc_rushdaythresholdpercent", "ilc_effectivefrom", "ilc_effectiveto", "statecode"] }),
       readAll("Department groups", (o) => Ilc_departmentgroupsService.getAll(o), { select: ["ilc_departmentgroupid", "ilc_dotcaredepartmentcode", "ilc_limitgroup", "statecode"] }),
-      readAll("Action types", (o) => Ilc_actiontypesService.getAll(o), { select: ["ilc_actiontypeid", "ilc_name", "ilc_ownerteam", "ilc_levels", "ilc_direction", "ilc_defaultduedays", "ilc_active", "statecode"] }),
+      readAll("Action types", (o) => Ilc_actiontypesService.getAll(o), { select: ["ilc_actiontypeid", "ilc_name", "_ilc_ownerteamid_value", "ilc_ownerteam", "ilc_levels", "ilc_direction", "ilc_defaultduedays", "ilc_active", "statecode"] }),
       readAll("System settings", (o) => Ilc_generalsettingsService.getAll(o), { select: ["ilc_generalsettingid", "ilc_name", "ilc_value", "statecode"] }),
       readAll("Alert subscriptions", (o) => Ilc_alertsubscriptionsService.getAll(o), { select: ["ilc_alertsubscriptionid", "ilc_subscriptionid", "ilc_type", "_ilc_account_value", "_ilc_businessunit_value", "ilc_limitgroup", "ilc_specialtyid", "ilc_doctorid", "ilc_diagnosiscode", "ilc_serviceid", "ilc_sendwhen", "ilc_teamschatorchannellink", "ilc_sendtime", "createdon", "statecode"] }),
       // A failed read stops the load on purpose: subscriptions shown without people could be saved with nobody and delete every recipient row.
       readAll("Subscription recipients", (o) => Ilc_subscriptionrecipientsService.getAll(o), { select: ["ilc_subscriptionrecipientid", "_ilc_alertsubscription_value", "_ilc_recipient_value"] }),
+      orNote("The teams", readAll("Teams", (o) => Ilc_teamsService.getAll(o), { select: ["ilc_teamid", "ilc_name", "ilc_code", "ilc_isactive", "ilc_teamschatid", "ilc_legacychoicevalue", "statecode"], orderBy: ["ilc_name"] })),
+      orNote("The team members", readAll("Team members", (o) => Ilc_teammembersService.getAll(o), { select: ["ilc_teammemberid", "_ilc_teamid_value", "_ilc_userid_value", "ilc_ownerteam", "ilc_isactive"], filter: "statecode eq 0" })),
     ]);
     const recipientsOf = new Map<string, string[]>();
     recipientRows.forEach((r) => {
       if (!r._ilc_alertsubscription_value || !r._ilc_recipient_value) return;
       recipientsOf.set(r._ilc_alertsubscription_value, (recipientsOf.get(r._ilc_alertsubscription_value) || []).concat(r._ilc_recipient_value));
     });
-    const recipientPeople = await readUsersById([...new Set(recipientRows.map((r) => r._ilc_recipient_value || ""))]);
-    const notes: string[] = [];
-
     // Dataverse compares text without regard to letter case, so the filter above also returns "BUPA" for "bupa". Keep only the exact names.
     const named = accountRows.filter((r) => LIVE_ACCOUNT_NAMES.includes(text(r.cr301_acccountname).trim()));
     // Every other account that a rule or a subscription points at is loaded too (that is how an account chosen in Add rule joins the app).
     // The copies the filter above turned away stay out.
     const skip = new Set(accountRows.map((r) => r.cr301_accountid)), have = new Set(named.map((r) => r.cr301_accountid));
     const used = [...new Set([...ruleRows.map((r) => r._ilc_account_value), ...subRows.map((r) => r._ilc_account_value)])].filter((id): id is string => isGuid(id) && !have.has(id) && !skip.has(id));
-    const usedRows: Cr301_accounts[] = [];
-    for (let i = 0; i < used.length; i += 40) usedRows.push(...await readAll("Accounts used by rules and subscriptions", (o) => Cr301_accountsService.getAll(o), { select: ACCOUNT_SELECT, filter: used.slice(i, i + 40).map((id) => `cr301_accountid eq ${id}`).join(" or ") }));
+    const chunks: string[][] = [];
+    for (let i = 0; i < used.length; i += 40) chunks.push(used.slice(i, i + 40));
+    const [recipientPeople, memberPeople, usedRows] = await Promise.all([
+      readUsersById([...new Set(recipientRows.map((r) => r._ilc_recipient_value || ""))]),
+      orNote("The names of the team members", readUsersById(memberRows.map((r) => r._ilc_userid_value || ""))),
+      Promise.all(chunks.map((ids) => readAll("Accounts used by rules and subscriptions", (o) => Cr301_accountsService.getAll(o), { select: ACCOUNT_SELECT, filter: ids.map((id) => `cr301_accountid eq ${id}`).join(" or ") }))).then((x): Cr301_accounts[] => x.flat()),
+    ]);
+    const teams: Team[] = teamRows.map((r) => ({
+      id: r.ilc_teamid, name: text(r.ilc_name), code: text(r.ilc_code), active: r.ilc_isactive !== false && r.statecode === 0, teamsChatId: text(r.ilc_teamschatid), legacy: numOrNull(r.ilc_legacychoicevalue),
+    }));
+    const teamOfChoice = (v: unknown) => { const n = numOrNull(v); return n == null ? "" : teams.find((t) => t.legacy === n)?.id ?? ""; };
+    const teamMembers: TeamMember[] = memberRows.map((r) => ({
+      id: r.ilc_teammemberid, teamId: r._ilc_teamid_value || teamOfChoice(r.ilc_ownerteam), userId: r._ilc_userid_value || "",
+      userName: memberPeople.find((p) => p.id === r._ilc_userid_value)?.name || "Unknown user", active: r.ilc_isactive !== false,
+    }));
+
     const accounts: Account[] = [...named, ...usedRows].map(toAccount).sort((a, b) => a.name.localeCompare(b.name));
     const accountIds = new Set(accounts.map((a) => a.id));
 
@@ -156,7 +180,9 @@ export class DataverseSetupRepository implements SetupRepository {
     const actionTypes: ActionType[] = typeRows.map((r) => {
       const dir = ACTION_TYPE_DIRECTION.value(r.ilc_direction) ?? "Either";
       return {
-        id: r.ilc_actiontypeid, name: text(r.ilc_name), owner: ACTION_TYPE_OWNER.value(r.ilc_ownerteam) ?? "Insurance",
+        id: r.ilc_actiontypeid, name: text(r.ilc_name),
+        // The team is the lookup; the old choice is read only for a row without one.
+        owner: teams.find((t) => t.id === r._ilc_ownerteamid_value)?.id ?? teamOfChoice(r.ilc_ownerteam),
         scope: codesOf(r.ilc_levels).map((c) => ACTION_LEVEL.value(c)).filter((f): f is ScopeField => !!f),
         direction: dir === "Either" ? "Both" : dir, dueDays: num(r.ilc_defaultduedays), segment: false, active: r.ilc_active !== false && r.statecode === ACTION_TYPE_STATE.active.statecode,
       };
@@ -187,7 +213,7 @@ export class DataverseSetupRepository implements SetupRepository {
     });
 
     return {
-      accounts, buMappings: [], departmentMappings, careUnits: [], rules, defaults, subscriptions, actionTypes, general,
+      accounts, buMappings: [], departmentMappings, careUnits: [], rules, defaults, subscriptions, actionTypes, teams, teamMembers, general,
       duplicateAttempts: this.duplicates.slice(), notes, recipientPeople,
     };
   }
@@ -218,6 +244,8 @@ export class DataverseSetupRepository implements SetupRepository {
       case "rules": return this.created(this.ruleIds, await this.saveRule(record as LimitRule));
       case "departmentMappings": return this.fresh(await this.saveDepartment(record as DepartmentMapping));
       case "actionTypes": return this.fresh(await this.saveActionType(record as ActionType));
+      case "teams": return this.fresh(await this.saveTeam(record as Team));
+      case "teamMembers": return this.fresh(await this.saveMember(record as TeamMember));
       case "subscriptions": return this.created(this.subscriptionIds, await this.saveSubscription(record as AlertSubscription));
       default: throw new NotConnectedError(collection === "buMappings" ? "Business unit codes" : "Care units", "They have no Dataverse table yet, so they cannot be saved.");
     }
@@ -255,16 +283,40 @@ export class DataverseSetupRepository implements SetupRepository {
     else must("Department group", await Ilc_departmentgroupsService.create(fields));
   }
 
+  /** A new team gets no old choice value. The code of a saved team is never changed. */
+  private async saveTeam(t: Team) {
+    const fields: Input<Ilc_teamsBase> = { ilc_name: t.name, ilc_isactive: t.active, ilc_teamschatid: t.teamsChatId || null, ...(t.active ? { statecode: 0, statuscode: 1 } : {}) };
+    if (isGuid(t.id)) must("Team", await Ilc_teamsService.update(t.id, asBase<Ilc_teamsBase>(fields)));
+    else must("Team", await Ilc_teamsService.create(asBase<Ilc_teamsBase>({ ...fields, ilc_code: t.code })));
+  }
+
+  private async saveMember(m: TeamMember) {
+    const team = (await this.current()).teams.find((t) => t.id === m.teamId);
+    if (!team || !isGuid(m.userId)) throw new Error("Choose a team and a person from Dataverse.");
+    const fields: Input<Ilc_teammembersBase> = {
+      ilc_name: trunc(`${team.name} | ${m.userName}`, 100), "ilc_TeamId@odata.bind": bind("ilc_teams", team.id), "ilc_UserId@odata.bind": bind("systemusers", m.userId),
+      ilc_ownerteam: team.legacy, ilc_isactive: m.active,
+    };
+    if (isGuid(m.id)) { must("Team member", await Ilc_teammembersService.update(m.id, asBase<Ilc_teammembersBase>(fields))); return; }
+    if (team.legacy == null) delete fields.ilc_ownerteam;
+    must("Team member", await Ilc_teammembersService.create(asBase<Ilc_teammembersBase>(fields)));
+  }
+
   private async saveActionType(t: ActionType) {
+    const team = (await this.current()).teams.find((x) => x.id === t.owner);
+    if (!team) throw new Error("The owner team is not in the Team table. Choose a team.");
     const levels = t.scope.map((f) => ACTION_LEVEL.code(f)).filter((c): c is number => c != null);
     const fields = asBase<Ilc_actiontypesBase>({
-      ilc_name: t.name, ilc_actiontypename: t.name, ilc_ownerteam: ACTION_TYPE_OWNER.code(t.owner), ilc_direction: ACTION_TYPE_DIRECTION.code((t.direction === "Both" ? "Either" : t.direction) as Direction),
+      ilc_name: t.name, ilc_actiontypename: t.name, 
+      // The old choice is still written for the flows that read it; a team added later has no value there.
+      "ilc_OwnerTeamId@odata.bind": bind("ilc_teams", team.id), ilc_ownerteam: team.legacy, ilc_direction: ACTION_TYPE_DIRECTION.code((t.direction === "Both" ? "Either" : t.direction) as Direction),
       ilc_defaultduedays: t.dueDays, ilc_active: t.active,
       // A multi-select is written as comma-separated numbers; an empty list clears it.
       ilc_levels: (levels.length ? levels.join(",") : null) as never,
     });
-    if (isGuid(t.id)) must("Action type", await Ilc_actiontypesService.update(t.id, fields));
-    else must("Action type", await Ilc_actiontypesService.create(fields));
+    if (isGuid(t.id)) { must("Action type", await Ilc_actiontypesService.update(t.id, fields)); return; }
+    if (team.legacy == null) delete (fields as Partial<Ilc_actiontypesBase>).ilc_ownerteam;
+    must("Action type", await Ilc_actiontypesService.create(fields));
   }
 
   /** Returns the id of the row when it was created (not when it was updated). */

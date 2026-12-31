@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { liveSnapshots } from "../../../data";
 import { loadExclusions, saveExclusion, type ExclusionCode, type ExclusionGroup } from "../../../data/dataverse/exclusionsDataverse";
 import { fmtDay, isoToDay } from "../../../domain/calendar";
-import { useData } from "../../../state/AppStore";
+import { useData, type LogChange } from "../../../state/AppStore";
 import { Pagination, usePagination } from "../../components/Pagination";
 import { readSheets } from "../../readSheet";
 import { Button, Card, Chip, Empty, Field, Modal, PageHead, SearchBox, Segmented, Select, TextInput } from "../../components/primitives";
@@ -76,12 +76,26 @@ export function Exclusions() {
   const taken = (e: Draft, all: Draft[]) => all.some((x) => x.id !== e.id && !x.deactivated && x.accountId === e.accountId && x.group === e.group && x.code.toLowerCase() === e.code.toLowerCase());
   const open = (d: Draft) => { setProblem(""); setDraft(d); };
 
+  const groupName = (g: ExclusionGroup) => GROUPS.find(([k]) => k === g)![1];
+  /** The code is saved by now: a problem here is about the Activity log only, and is shown as that. */
+  const log = (changes: LogChange[], done: string) =>
+    c.writeAndLog("Saved, but writing the Activity log", async () => ({ changes, message: done }));
+  /** One Activity log row for a new code, or one for each field that changed. */
+  const logCode = (e: Draft, done: string) => {
+    const was = e.id ? (rows || []).find((x) => x.id === e.id) : undefined;
+    const base = { recordType: "Exclusion code", record: e.code, note: `${c.names.account(e.accountId)} · ${groupName(e.group)}` };
+    if (!was) return log([{ ...base, event: "Exclusion added", field: "Code", old: "", new: `${e.code} · ${e.name} · ${e.category}` }], done);
+    const fields = (x: Draft): [string, string][] => [["Code", x.code], ["Name", x.name], ["Limit group", groupName(x.group)], ["Category", x.category], ["Account", c.names.account(x.accountId)], ["State", x.deactivated ? "Deactivated" : "Active"]];
+    const now = fields(e);
+    return log(fields(was).flatMap(([field, old], i) => (old === now[i][1] ? [] : [{ ...base, event: "Exclusion changed" as const, field, old, new: now[i][1] }])), done);
+  };
+
   const save = async (d: Draft) => {
     const e = { ...d, name: d.name.trim(), code: d.code.trim() };
     if (!e.code || !e.name || !e.category || !e.accountId) return setProblem("Fill in the code, name, category and account.");
     if (!e.deactivated && taken(e, rows || [])) return setProblem("This code is already excluded for this account and limit group.");
     setSaving(true);
-    try { await saveExclusion(e); setDraft(null); await load(); } catch (x) { setProblem(message(x)); } finally { setSaving(false); }
+    try { await saveExclusion(e); setDraft(null); await logCode(e, e.id ? "Saved" : "Code added"); await load(); } catch (x) { setProblem(message(x)); } finally { setSaving(false); }
   };
 
   const pick = async (file: File | undefined) => {
@@ -106,18 +120,28 @@ export function Exclusions() {
     const todo = plan.add;
     setSaving(true); setProblem("");
     let done = 0;
+    const added: string[] = [];
     try {
       for (; done < todo.length; done += AT_ONCE) {
-        await Promise.all(todo.slice(done, done + AT_ONCE).map(saveExclusion));
+        // Every save of the group ends before a failure is reported, so the Activity log names exactly the codes that were added.
+        const group = todo.slice(done, done + AT_ONCE), ends = await Promise.allSettled(group.map(saveExclusion));
+        ends.forEach((r, i) => { if (r.status === "fulfilled") added.push(group[i].code); });
+        const failed = ends.find((r) => r.status === "rejected");
+        if (failed) throw (failed as PromiseRejectedResult).reason;
         setList((x) => x && { ...x, done: Math.min(done + AT_ONCE, todo.length) });
       }
       setList(null);
-    } catch (x) { setProblem(`${message(x)} Some codes are saved. Press Add again to add the rest.`); } finally { setSaving(false); await load(); }
+    } catch (x) { setProblem(`${message(x)} Some codes are saved. Press Add again to add the rest.`); } finally {
+      // One row for the whole file: a list can hold thousands of codes.
+      if (added.length) await log([{ event: "Exclusion added", recordType: "Exclusion code", record: list.file, field: "Import", old: "", new: `${added.length} ${added.length === 1 ? "code" : "codes"} added for ${c.names.account(list.accountId)}`, note: added.join(", ") }], `${added.length} ${added.length === 1 ? "code" : "codes"} added`);
+      setSaving(false); await load();
+    }
   };
 
   const toggle = async (x: ExclusionCode) => {
     if (x.deactivated && taken({ ...x, deactivated: false }, rows || [])) return setError("This code is already active in another row.");
-    try { await saveExclusion({ ...x, deactivated: !x.deactivated }); await load(); } catch (e) { setError(message(e)); }
+    const e = { ...x, deactivated: !x.deactivated };
+    try { await saveExclusion(e); await logCode(e, e.deactivated ? "Code deactivated" : "Code activated"); await load(); } catch (e) { setError(message(e)); }
   };
 
   const person = (id?: string) => (c.people as { id?: string; name: string }[]).find((p) => p.id === id)?.name || "—";

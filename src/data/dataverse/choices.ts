@@ -10,8 +10,8 @@
  * src/domain/constants.ts. (Before the 24 Dec refresh the labels had no spaces: "Overlimit", "Inprogress".)
  */
 import { Cr301_accountsstatecode } from "../../generated/models/Cr301_accountsModel";
-import { Ilc_actionsilc_direction, Ilc_actionsilc_ownerteam, Ilc_actionsilc_status } from "../../generated/models/Ilc_actionsModel";
-import { Ilc_actiontypesilc_direction, Ilc_actiontypesilc_levels, Ilc_actiontypesilc_ownerteam, Ilc_actiontypesstatecode, Ilc_actiontypesstatuscode } from "../../generated/models/Ilc_actiontypesModel";
+import { Ilc_actionsilc_direction, Ilc_actionsilc_status } from "../../generated/models/Ilc_actionsModel";
+import { Ilc_actiontypesilc_direction, Ilc_actiontypesilc_levels, Ilc_actiontypesstatecode, Ilc_actiontypesstatuscode } from "../../generated/models/Ilc_actiontypesModel";
 import { Ilc_alertsilc_severity, Ilc_alertsstatecode } from "../../generated/models/Ilc_alertsModel";
 import { Ilc_alertsubscriptionsilc_limitgroup, Ilc_alertsubscriptionsilc_sendwhen, Ilc_alertsubscriptionsilc_type, Ilc_alertsubscriptionsstatecode, Ilc_alertsubscriptionsstatuscode } from "../../generated/models/Ilc_alertsubscriptionsModel";
 import { Ilc_dailystatusesilc_isrushday, Ilc_dailystatusesilc_statusexpected, Ilc_dailystatusesilc_statustodayst } from "../../generated/models/Ilc_dailystatusesModel";
@@ -105,15 +105,6 @@ export const ACTION_STATUS = bi<typeof Ilc_actionsilc_status, ActionStatus>(Ilc_
 export type Direction = "Increase" | "Decrease" | "Either";
 export const ACTION_DIRECTION = bi<typeof Ilc_actionsilc_direction, Direction>(Ilc_actionsilc_direction, { Increase: "Increase", Decrease: "Decrease", Either: "Either" });
 export const ACTION_TYPE_DIRECTION = bi<typeof Ilc_actiontypesilc_direction, Direction>(Ilc_actiontypesilc_direction, { Increase: "Increase", Decrease: "Decrease", Either: "Either" });
-
-/**
- * Owner team: the app's team names (src/domain/constants.ts TEAMS) and the Dataverse choice. The app has one
- * "OPD Coordinators" team: it is written as "OPD Coordinators of the BU" (the audience of the BU's coordinators) and a
- * Dataverse "OPD Coordinators" row is read as the same team.
- */
-const TEAMS = { Insurance: "Insurance team", "OPD Coordinators": "OPD Coordinators of the BU", "Contact Center": "Contact Center lead", "CRM Campaigns": "CRM Campaign Manager", Management: "Management" } as const;
-export const ACTION_OWNER = bi<typeof Ilc_actionsilc_ownerteam, string>(Ilc_actionsilc_ownerteam, TEAMS, { "OPD Coordinators": "OPD Coordinators" });
-export const ACTION_TYPE_OWNER = bi<typeof Ilc_actiontypesilc_ownerteam, string>(Ilc_actiontypesilc_ownerteam, TEAMS, { "OPD Coordinators": "OPD Coordinators" });
 
 /** Action type levels: the app's scope fields. Dataverse also has "Account" (always applies, so not stored). */
 export const ACTION_LEVEL = bi<typeof Ilc_actiontypesilc_levels, ScopeField>(Ilc_actiontypesilc_levels, { spec: "Specialty", doc: "Doctor", dx: "Diagnosis", svc: "Service" });

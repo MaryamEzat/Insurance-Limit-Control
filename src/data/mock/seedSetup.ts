@@ -3,7 +3,15 @@
  * or a confirmed contract term. Limits must come from configuration once the tables exist.
  */
 import { pad } from "../../domain/calendar";
-import type { AlertSubscription, BusinessUnit, LimitGroup, LimitRule, Person, Setup } from "../../domain/types";
+import { TEAM_CODE } from "../../domain/teams";
+import type { AlertSubscription, BusinessUnit, LimitGroup, LimitRule, Person, Setup, Team } from "../../domain/types";
+
+/** Mock rows standing in for the Dataverse `ilc_team` table. */
+export const MOCK_TEAMS: Team[] = ([
+  [TEAM_CODE.insurance, "Insurance team"], [TEAM_CODE.coordinatorsOfBu, "OPD Coordinators of the BU"], [TEAM_CODE.coordinators, "OPD Coordinators"], [TEAM_CODE.contactCenter, "Contact Center lead"],
+  [TEAM_CODE.crm, "CRM Campaign Manager"], [TEAM_CODE.management, "Management"],
+] as const).map(([code, name], i) => ({ id: "TM-" + pad(i + 1), name, code, active: true, teamsChatId: "", legacy: 100000000 + i }));
+const teamId = (code: string) => MOCK_TEAMS.find((t) => t.code === code)!.id;
 
 /** Mock rows standing in for the existing Dataverse `businessunit` table. */
 export const MOCK_BUSINESS_UNITS: BusinessUnit[] = [
@@ -56,10 +64,10 @@ export function baseSetup(): Setup {
   ];
   return {
     accounts: [
-      { id: "acc-bupa", name: "Bupa", dotcareCode: "ACC-BUPA", active: true, ownerTeam: "Insurance" },
-      { id: "acc-tawn", name: "Tawuniya", dotcareCode: "ACC-TAWN", active: true, ownerTeam: "Insurance" },
-      { id: "acc-medg", name: "MedGulf", dotcareCode: "ACC-MEDG", active: true, ownerTeam: "Insurance" },
-      { id: "acc-gig", name: "GIG", dotcareCode: "ACC-GIG", active: false, ownerTeam: "Insurance" },
+      { id: "acc-bupa", name: "Bupa", dotcareCode: "ACC-BUPA", active: true, ownerTeam: TEAM_CODE.insurance },
+      { id: "acc-tawn", name: "Tawuniya", dotcareCode: "ACC-TAWN", active: true, ownerTeam: TEAM_CODE.insurance },
+      { id: "acc-medg", name: "MedGulf", dotcareCode: "ACC-MEDG", active: true, ownerTeam: TEAM_CODE.insurance },
+      { id: "acc-gig", name: "GIG", dotcareCode: "ACC-GIG", active: false, ownerTeam: TEAM_CODE.insurance },
     ],
     buMappings: [
       { id: "BM-01", businessUnitId: "bu-ahj", dotcareCode: "BU-01", active: true },
@@ -77,15 +85,15 @@ export function baseSetup(): Setup {
     subscriptions,
     actionTypes: (
       [
-        ["Decrease campaign volume", "CRM Campaigns", ["spec", "dx"], "Decrease", 2],
-        ["Increase campaign volume", "CRM Campaigns", ["spec", "dx"], "Increase", 2],
-        ["Defer clinically flexible repeat bookings to next month", "Contact Center", ["spec"], "Decrease", 1],
-        ["Reschedule listed appointments", "Contact Center", ["spec"], "Decrease", 1],
-        ["Doctor ordering review", "OPD Coordinators", ["spec", "doc", "dx", "svc"], "Decrease", 3],
-        ["Service mix review", "Insurance", ["spec", "doc", "dx", "svc"], "Both", 5],
-        ["Other", "Insurance", ["spec", "doc", "dx", "svc"], "Both", 3],
+        ["Decrease campaign volume", TEAM_CODE.crm, ["spec", "dx"], "Decrease", 2],
+        ["Increase campaign volume", TEAM_CODE.crm, ["spec", "dx"], "Increase", 2],
+        ["Defer clinically flexible repeat bookings to next month", TEAM_CODE.contactCenter, ["spec"], "Decrease", 1],
+        ["Reschedule listed appointments", TEAM_CODE.contactCenter, ["spec"], "Decrease", 1],
+        ["Doctor ordering review", TEAM_CODE.coordinatorsOfBu, ["spec", "doc", "dx", "svc"], "Decrease", 3],
+        ["Service mix review", TEAM_CODE.insurance, ["spec", "doc", "dx", "svc"], "Both", 5],
+        ["Other", TEAM_CODE.insurance, ["spec", "doc", "dx", "svc"], "Both", 3],
       ] as const
-    ).map((a, i) => ({ id: "AT-" + pad(i + 1), name: a[0], owner: a[1], scope: [...a[2]], direction: a[3], dueDays: a[4], segment: a[0] === "Increase campaign volume", active: true })),
+    ).map((a, i) => ({ id: "AT-" + pad(i + 1), name: a[0], owner: teamId(a[1]), scope: [...a[2]], direction: a[3], dueDays: a[4], segment: a[0] === "Increase campaign volume", active: true })),
     general: {
       levelMin: 10,
       defaultGroup: "OPD_ER",
@@ -94,6 +102,8 @@ export function baseSetup(): Setup {
       forecastMethod: "trailing7",
       patientReference: 1000,
     },
+    teams: MOCK_TEAMS.map((t) => ({ ...t })),
+    teamMembers: [],
     duplicateAttempts: [],
   };
 }

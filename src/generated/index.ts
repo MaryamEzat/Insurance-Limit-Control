@@ -25,6 +25,8 @@ export * as Ilc_scenarioruletargetsModel from './models/Ilc_scenarioruletargetsM
 export * as Ilc_servicelinesModel from './models/Ilc_servicelinesModel';
 export * as Ilc_subscriptionrecipientsModel from './models/Ilc_subscriptionrecipientsModel';
 export * as Ilc_targetsModel from './models/Ilc_targetsModel';
+export * as Ilc_teammembersModel from './models/Ilc_teammembersModel';
+export * as Ilc_teamsModel from './models/Ilc_teamsModel';
 export * as SystemusersModel from './models/SystemusersModel';
 export * as TeamsModel from './models/TeamsModel';
 
@@ -49,5 +51,7 @@ export * from './services/Ilc_scenarioruletargetsService';
 export * from './services/Ilc_servicelinesService';
 export * from './services/Ilc_subscriptionrecipientsService';
 export * from './services/Ilc_targetsService';
+export * from './services/Ilc_teammembersService';
+export * from './services/Ilc_teamsService';
 export * from './services/SystemusersService';
 export * from './services/TeamsService';

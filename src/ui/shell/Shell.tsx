@@ -297,7 +297,8 @@ function ContextBar() {
         ? null
         : <div className="refresh">Last data refresh<b>{fmtDay(c.asof)}, 23:00</b></div>}
     </div>
-    {c.noUnitData(shownBu) && <div className="banner" data-no-unit-data style={{ marginBottom: 12 }}><Icon name="info" size={17} /><span><b>No figures for {c.names.bu(shownBu)} yet.</b> The SQL snapshots have no rows for this business unit. Choose All hospitals for the total, or a unit that has figures.</span></div>}
+    {/* After a failed read nothing is known about the unit: only the error is shown. */}
+    {!c.linesError && c.noUnitData(shownBu) && <div className="banner" data-no-unit-data style={{ marginBottom: 12 }}><Icon name="info" size={17} /><span><b>No figures for {c.names.bu(shownBu)} yet.</b> The SQL snapshots have no rows for this business unit. Choose All hospitals for the total, or a unit that has figures.</span></div>}
     </>
   );
 }

@@ -15,6 +15,7 @@
  */
 import { getContext } from "@microsoft/power-apps/app";
 import { getClient } from "@microsoft/power-apps/data";
+import { retryRead } from "./common";
 import { dataSourcesInfo } from "../../../.power/schemas/appschemas/dataSourcesInfo";
 import { matchedIlcRoles, roleFromDataverseRoles } from "../../domain/securityRoles";
 import type { CurrentUser, UserRepository } from "../repositories";
@@ -72,10 +73,10 @@ export class DataverseUserRepository implements UserRepository {
       const filter = GUID.test(id) ? `systemuserid eq ${id}` : GUID.test(oid) ? `azureactivedirectoryobjectid eq ${oid}` : null;
       if (!filter) return noAccess(name, "", "The Power Apps host did not give the signed-in user's id.");
 
-      const u = await this.client.retrieveMultipleRecordsAsync<UserRow>("systemusers", {
+      const u = await retryRead(() => this.client.retrieveMultipleRecordsAsync<UserRow>("systemusers", {
         filter, select: ["systemuserid", "fullname", "isdisabled"],
         expand: ["systemuserroles_association($select=name)", "teammembership_association($select=teamid)"],
-      });
+      }));
       if (!u.success) return noAccess(name, id, "Your security roles could not be read from Dataverse: " + (u.error?.message || "unknown error"));
       const me = u.data?.[0];
       if (!me) return noAccess(name, id, "Your user was not found in this Dataverse environment.");
@@ -89,10 +90,10 @@ export class DataverseUserRepository implements UserRepository {
       if (teamIds.length && matchedIlcRoles(names)[0] !== "admin") {
         for (let i = 0; i < teamIds.length; i += 50) {
           const chunk = teamIds.slice(i, i + 50);
-          const t = await this.client.retrieveMultipleRecordsAsync<TeamRow>("teams", {
+          const t = await retryRead(() => this.client.retrieveMultipleRecordsAsync<TeamRow>("teams", {
             filter: chunk.map((x) => `teamid eq ${x}`).join(" or "), select: ["teamid"],
             expand: ["teamroles_association($select=name)"],
-          });
+          }));
           if (!t.success) { teamNote = "Roles held through teams could not be read: " + (t.error?.message || "unknown error"); break; }
           (t.data || []).forEach((row) => (row.teamroles_association || []).forEach((r) => names.push(r.name || "")));
         }

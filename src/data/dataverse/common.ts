@@ -28,12 +28,28 @@ export function friendly(message: string | undefined): string {
   return m.length > 300 ? m.slice(0, 300) + "…" : m;
 }
 
+/** A failure of the connection or a busy server, which can work a moment later (not a refused or wrong query). */
+const PASSING = /not sent|no response|internet connection|network|failed to fetch|timed? ?out|timeout|too many requests|throttl|service unavailable|bad gateway|gateway time|b(429|502|503|504)b/i;
+const WAITS = [1000, 3000, 6000], ANSWER_WITHIN = 90000;
+/** A read that is tried again (up to 3 more times) when the connection drops or no answer comes. For reads only: a write could be saved twice. */
+export async function retryRead<R extends { success: boolean; error?: { message?: string } }>(get: () => Promise<R>): Promise<R> {
+  for (let i = 0; ; i++) {
+    let timer: ReturnType<typeof setTimeout> | undefined, failed: unknown;
+    try {
+      const r = await Promise.race([get(), new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("The server did not answer (timeout). Check your internet connection.")), ANSWER_WITHIN); })]);
+      if (r.success || i >= WAITS.length || !PASSING.test(r.error?.message || "")) return r;
+    } catch (e) { failed = e; } finally { clearTimeout(timer); }
+    if (failed !== undefined && (i >= WAITS.length || !PASSING.test(failed instanceof Error ? failed.message : String(failed)))) throw failed;
+    await new Promise((go) => setTimeout(go, WAITS[i]));
+  }
+}
+
 /** Read every page of a query (Dataverse returns at most 5,000 rows per page). */
 export async function readAll<T>(what: string, get: (o: IGetAllOptions) => Promise<Result<T[]>>, options: IGetAllOptions, maxPages = 40): Promise<T[]> {
   const out: T[] = [];
   let skipToken: string | undefined;
   for (let page = 0; page < maxPages; page++) {
-    const r = await get({ ...options, maxPageSize: 5000, ...(skipToken ? { skipToken } : {}) });
+    const at = skipToken, r = await retryRead(() => get({ ...options, maxPageSize: 5000, ...(at ? { skipToken: at } : {}) }));
     out.push(...(must(what, r) || []));
     skipToken = r.skipToken;
     if (!skipToken) return out;
@@ -117,7 +133,7 @@ export function currentSystemUser(): Promise<SystemUser> {
       const id = (ctx.user.systemUserId || "").trim(), oid = (ctx.user.objectId || "").trim();
       if (isGuid(id)) return { id, name };
       if (!isGuid(oid)) throw new Error("The Power Apps host did not give the signed-in user's id.");
-      const r = await getClient(dataSourcesInfo).retrieveMultipleRecordsAsync<{ systemuserid: string; fullname?: string }>("systemusers", { filter: `azureactivedirectoryobjectid eq ${oid}`, select: ["systemuserid", "fullname"] });
+      const r = await retryRead(() => getClient(dataSourcesInfo).retrieveMultipleRecordsAsync<{ systemuserid: string; fullname?: string }>("systemusers", { filter: `azureactivedirectoryobjectid eq ${oid}`, select: ["systemuserid", "fullname"] }));
       const row = must("Signed-in user", r)?.[0];
       if (!row) throw new Error("Your user was not found in this Dataverse environment.");
       return { id: row.systemuserid, name: row.fullname || name };

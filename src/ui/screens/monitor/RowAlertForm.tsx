@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { ALERT_LABEL, ALERTS_GO_TO, RANK, SUBSCRIPTION_TYPE_LABEL } from "../../../domain/constants";
-import { audiencePeople, sameSubscription } from "../../../domain/engine/alerts";
+import { ALERT_LABEL, RANK, SUBSCRIPTION_TYPE_LABEL } from "../../../domain/constants";
+import { insurancePeople, sameSubscription } from "../../../domain/engine/alerts";
 import { SOURCE_BU } from "../../../domain/engine/snapshots";
 import { avg } from "../../../domain/format";
 import type { AlertSubscription, AlertType, LimitStatus, RowAlertDraft } from "../../../domain/types";
@@ -23,7 +23,7 @@ export function RowAlertForm({ draft, onClose }: { draft: RowAlertDraft; onClose
   const buId = draft.buId === SOURCE_BU.id ? "All" : draft.buId;
   // Alerts go to the Insurance team: nobody is chosen here.
   const [when, setWhen] = useState<"warning" | "overLimit">(now.exact && now.status === "red" ? "overLimit" : "warning");
-  const who = audiencePeople(ALERTS_GO_TO, c.people, buId);
+  const who = insurancePeople(c.people);
   const names = who.map((p) => p.name);
 
   // What saving does today, in the words of the alert engine: a rise into the chosen level raises one alert.

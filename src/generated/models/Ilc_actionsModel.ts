@@ -14,7 +14,9 @@ export const Ilc_actionsilc_ownerteam = {
   100000002: 'OPD Coordinators',
   100000003: 'Contact Center lead',
   100000004: 'CRM Campaign Manager',
-  100000005: 'Management'
+  100000005: 'Management',
+  100000006: 'Department Manager',
+  100000007: 'Family Medicine'
 } as const;
 export type Ilc_actionsilc_ownerteam = keyof typeof Ilc_actionsilc_ownerteam;
 export const Ilc_actionsilc_status = {
@@ -57,6 +59,7 @@ export interface Ilc_actionsBase {
   ilc_outcome?: string;
   ilc_overunder?: number;
   ilc_ownerteam: Ilc_actionsilc_ownerteam;
+  "ilc_OwnerTeamId@odata.bind"?: string;
   ilc_patients?: number;
   ilc_servicecode?: string;
   ilc_serviceid?: string;
@@ -89,6 +92,7 @@ export interface Ilc_actions extends Ilc_actionsBase {
   ilc_directionname?: string;
   ilc_limitruleidname?: string;
   ilc_overunder_base?: number;
+  ilc_ownerteamidname?: string;
   ilc_ownerteamname?: string;
   ilc_statusname?: string;
   modifiedbyname?: string;
@@ -119,6 +123,8 @@ export interface Ilc_actions extends Ilc_actionsBase {
   _ilc_batch_value?: string;
   ilc_limitruleid?: object;
   _ilc_limitruleid_value?: string;
+  ilc_ownerteamid?: object;
+  _ilc_ownerteamid_value?: string;
   modifiedby?: object;
   _modifiedby_value?: string;
   modifiedonbehalfby?: object;

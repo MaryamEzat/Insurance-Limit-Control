@@ -430,7 +430,8 @@ details.more[open] summary { margin-bottom: 12px; }
 .track i.goal { background: var(--surface); border: 2px dashed var(--primary); }
 .track em { position: absolute; top: -7px; bottom: -7px; border-left: 2px solid var(--ink-1); }
 .track.mid::before { content: ""; position: absolute; left: 50%; top: -4px; bottom: -4px; width: 1px; background: var(--ink-5); }
-.track.mid i { border-radius: 4px; }
+/* The bar sets its own side: right 50% for a negative value, left 50% for a positive one. */
+.track.mid i { left: auto; border-radius: 4px; }
 .ax .track span { position: absolute; transform: translateX(-50%); font-size: 12px; font-weight: 700; white-space: nowrap; top: -2px; }
 .ends { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-4); }
 .hbar { height: 10px; border-radius: 5px; background: var(--line-3); overflow: hidden; min-width: 80px; }
@@ -691,14 +692,14 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   :where(table.dt:has(thead th:nth-child(5))) td:where(:not(.n, .nw, .code)) { min-width: 100px; }
 }
 @media (max-width: 1280px) {
-  table.dt[data-alerts] td:nth-child(4) { min-width: 150px; }
-  table.dt[data-alerts] td:nth-child(5) { min-width: 260px; }
+  table.dt[data-alerts] td:nth-child(3) { min-width: 150px; }
+  table.dt[data-alerts] td:nth-child(4) { min-width: 260px; }
 }
 /* With the side bar still showing (901-1100 px) the page is about 220 px narrower: the long text columns give way first, so the Alerts table keeps Acknowledge on screen. */
 @media (min-width: 901px) and (max-width: 1100px) {
   table.dt td.wrap { min-width: 190px; max-width: 280px; }
-  table.dt[data-alerts] td:nth-child(4) { min-width: 110px; }
-  table.dt[data-alerts] td:nth-child(5) { min-width: 170px; }
+  table.dt[data-alerts] td:nth-child(3) { min-width: 110px; }
+  table.dt[data-alerts] td:nth-child(4) { min-width: 170px; }
   table.dt[data-alerts] th, table.dt[data-alerts] td { padding-left: 8px; padding-right: 8px; }
 }
 @media (max-width: 760px) {
@@ -972,6 +973,15 @@ table.dt[data-subscriptions] tbody tr { height: 60px; }
 .toast.bad { border-color: var(--bad); }
 .toast.bad svg { color: var(--bad); }
 /* The row buttons stay visible when the table scrolls sideways. */
+/* Drill-down: narrow cells and a heading that may wrap, so the last figures are not hidden behind the row buttons. */
+table.dt[data-source="lines"] th, table.dt[data-source="lines"] td { padding-left: 9px; padding-right: 9px; }
+table.dt[data-source="lines"] thead th:first-child { white-space: normal; line-height: 18px; }
+table.dt[data-source="lines"] .tn { min-width: 150px; }
+.var-sep { margin: 0 6px; }
+@media (min-width: 901px) and (max-width: 1360px) {
+  table.dt[data-source="lines"] th, table.dt[data-source="lines"] td { padding-left: 6px; padding-right: 6px; }
+  .var-sep { margin: 0 4px; }
+}
 .tw.sticky-last table.dt tr > :last-child { position: sticky; right: 0; z-index: 1; box-shadow: -1px 0 0 var(--line-2); }
 .tw.sticky-last table.dt thead th:last-child { z-index: 3; }
 .tw.sticky-foot.sticky-last table.dt tfoot td:last-child { z-index: 3; }

@@ -62,7 +62,7 @@ export function ActionTray() {
             <div className="drawer-body">
               {byTeam.map(([team, items]) => (
                 <section key={team} className="tray-team">
-                  <h3><Icon name="users" size={15} />{team}<span className="chip sm">{items.length}</span></h3>
+                  <h3><Icon name="users" size={15} />{c.names.team(team)}<span className="chip sm">{items.length}</span></h3>
                   {items.map((p) => <TrayItem key={p.key} p={p} onRemove={() => c.removePending(p.key)} disabled={c.sending} />)}
                 </section>
               ))}

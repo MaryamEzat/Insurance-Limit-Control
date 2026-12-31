@@ -52,15 +52,15 @@ function usePopover(open: boolean, anchor: RefObject<HTMLElement>, popup: RefObj
   const update = useCallback(() => {
     const el = anchor.current;
     if (!el) return;
-    const r = el.getBoundingClientRect(), vh = window.innerHeight, vw = window.innerWidth, gap = 4, margin = 8;
-    const below = vh - r.bottom - margin - gap, above = r.top - margin - gap;
+    const r = el.getBoundingClientRect(), vh = window.innerHeight, vw = window.innerWidth, gap = 4, gapUp = 14, margin = 8; // Above: clear of the label that sits on the top edge of the control.
+    const below = vh - r.bottom - margin - gap, above = r.top - margin - gapUp;
     const width = fixedWidth ?? r.width;
     const left = Math.max(margin, Math.min(r.left, vw - width - margin));
     if (below >= want) return setPos({ left, top: r.bottom + gap, width, maxHeight: want });
-    if (above >= want) return setPos({ left, bottom: vh - r.top + gap, width, maxHeight: want });
+    if (above >= want) return setPos({ left, bottom: vh - r.top + gapUp, width, maxHeight: want });
     if (!scrollable) return setPos({ left, top: Math.max(margin, Math.min(r.bottom + gap, vh - want - margin)), width, maxHeight: want });
     const up = above > below, room = Math.max(120, up ? above : below);
-    setPos(up ? { left, bottom: vh - r.top + gap, width, maxHeight: room } : { left, top: r.bottom + gap, width, maxHeight: room });
+    setPos(up ? { left, bottom: vh - r.top + gapUp, width, maxHeight: room } : { left, top: r.bottom + gap, width, maxHeight: room });
   }, [anchor, want, fixedWidth, scrollable]);
   useLayoutEffect(() => {
     if (!open) { setPos(null); return; }

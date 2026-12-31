@@ -12,6 +12,7 @@
 import type { BusinessUnit, RoleKey, ScopeField } from "./types";
 import { ROLE_LABEL } from "./constants";
 import { ILC_ROLE_NAMES } from "./securityRoles";
+import { COORDINATOR_CODES, TEAM_CODE } from "./teams";
 
 export type ScreenId =
   | "overview" | "status" | "drill" | "alerts" | "actions" | "dashboard"
@@ -57,7 +58,9 @@ export const GROUP_ORDER = ["Monitor", "Settings", "Later phases"] as const;
 
 // The Power BI Dashboard is no longer shown (29 Dec 2026).
 const PHASE1: ScreenId[] = ["overview", "status", "drill", "alerts", "actions"];
-const SETTINGS: ScreenId[] = ["rules", "subscriptions", "exclusions", "settings", "activity", "mapping"];
+/** Alerts › Subscriptions is hidden for now (31 Dec 2026). The saved subscriptions stay and still send. Set to true to show it again. */
+export const SHOW_SUBSCRIPTIONS: boolean = false;
+const SETTINGS: ScreenId[] = (["rules", "subscriptions", "exclusions", "settings", "activity", "mapping"] as ScreenId[]).filter((s) => SHOW_SUBSCRIPTIONS || s !== "subscriptions");
 /** The Insurance team (Admin, User) also sees Patients in Phase 1: it reads Charge Per Patient, which only these roles may read. */
 const INSURANCE_PHASE1: ScreenId[] = PHASE1.concat(["patients"]);
 const LATER_INSURANCE: ScreenId[] = ["drivers", "portfolio", "close", "flow", "scenarios", "plan", "opportunities", "execution", "learning", "advisor", "integrations"];
@@ -104,8 +107,8 @@ export interface Perms {
   flex: boolean;
   cuts: ScopeField[];
   tabs: AlertTab[];
-  team: string | null;
-  audience: string | null;
+  /** Codes of the teams the role belongs to (ilc_team.ilc_code). */
+  teams: string[];
   insurance: boolean;
   editPlan: boolean;
   approvePlan: boolean;
@@ -133,9 +136,8 @@ export function permsFor(roleId: string, laterPhases = false): Perms {
     flex: co && laterPhases,
     cuts: ins || co || viewer ? ["spec", "doc", "dx"] : ["spec", "dx"],
     tabs: k === "cc" ? ["tasks"] : k === "none" ? [] : (["alerts"] as AlertTab[]).concat(laterPhases && (ins || co) ? ["resched"] : []),
-    // The owner team the role belongs to: it may update that team's actions. Admin and User are the Insurance team.
-    team: ins ? "Insurance" : co ? "OPD Coordinators" : k === "cc" ? "Contact Center" : null,
-    audience: co ? "OPD Coordinators of the BU" : k === "cc" ? "Contact Center lead" : null,
+    // The owner teams the role belongs to, by code: it may update their actions. Admin and User are the Insurance team.
+    teams: ins ? [TEAM_CODE.insurance] : co ? COORDINATOR_CODES : k === "cc" ? [TEAM_CODE.contactCenter] : [],
     insurance: ins,
     editPlan: ins,
     approvePlan: admin,

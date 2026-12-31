@@ -105,6 +105,16 @@
           "entitySetName": "ilc_scenarioruletargets",
           "logicalName": "ilc_scenarioruletarget",
           "isHidden": false
+        },
+        "ilcteams": {
+          "entitySetName": "ilc_teams",
+          "logicalName": "ilc_team",
+          "isHidden": false
+        },
+        "teammembers": {
+          "entitySetName": "ilc_teammembers",
+          "logicalName": "ilc_teammember",
+          "isHidden": false
         }
       },
       "environmentVariableName": ""

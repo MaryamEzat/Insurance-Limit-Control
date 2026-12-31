@@ -338,7 +338,9 @@
             "OPD Coordinators",
             "Contact Center lead",
             "CRM Campaign Manager",
-            "Management"
+            "Management",
+            "Department Manager",
+            "Family Medicine"
           ],
           "x-ms-enum-values": [
             100000000,
@@ -346,9 +348,13 @@
             100000002,
             100000003,
             100000004,
-            100000005
+            100000005,
+            100000006,
+            100000007
           ],
           "Color": [
+            null,
+            null,
             null,
             null,
             null,
@@ -360,6 +366,22 @@
           "x-ms-isGlobal": false,
           "x-ms-optionsetdisplayname": "Owner Team",
           "x-ms-optionSetType": "Picklist"
+        },
+        "ilc_ownerteamid": {
+          "type": "string",
+          "title": "Owner team (table)",
+          "x-ms-dataverse-attribute": "ilc_ownerteamid",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "ilc_OwnerTeamId"
+        },
+        "ilc_ownerteamidname": {
+          "type": "string",
+          "title": "ilc_ownerteamidname",
+          "x-ms-dataverse-attribute": "ilc_ownerteamidname",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "ilc_OwnerTeamIdName",
+          "x-ms-read-only": true,
+          "maxLength": 200
         },
         "ilc_ownerteamname": {
           "type": "string",

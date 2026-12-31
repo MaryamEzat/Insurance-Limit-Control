@@ -4,11 +4,13 @@ using System.Linq;
 
 namespace ILC.TargetPlugin
 {
-    /// <summary>One OPD or ER service line. Charge is the company share, already 0 for an excluded code.</summary>
+    /// <summary>One service line of a limit. Charge is the company share, already 0 for an excluded code.</summary>
     public class Line
     {
+        /// <summary>What the limit counts: the patient for OPD and ER, the night (patient and date) for INP and ICU.</summary>
         public string Patient = "";
-        public bool Er;
+        /// <summary>OPD, ER, INP or ICU.</summary>
+        public string Dept = "";
         public string Spec = "";
         public string Doc = "";
         public double Charge;
@@ -26,7 +28,7 @@ namespace ILC.TargetPlugin
 
     /// <summary>
     /// The only calculation of the targets: the app reads the saved result. No Dataverse code here.
-    /// The limit total (patients so far x limit) is split one level at a time, department, specialty, doctor, by
+    /// The limit total (patients so far x limit; nights for INP and ICU) is split one level at a time, department, specialty, doctor, by
     /// weight = patients x normal average. The normal average is charge / patients of the past months (patients are
     /// counted per month); with fewer than MinHistoryPatients the average of the level above is used.
     /// </summary>
@@ -49,7 +51,7 @@ namespace ILC.TargetPlugin
             var map = new Dictionary<string, Node>(StringComparer.Ordinal);
             foreach (var l in lines)
             {
-                var dept = l.Er ? "ER" : "OPD";
+                var dept = l.Dept;
                 var specKey = dept + "|" + l.Spec;
                 Add(map, l, dept, "", dept, null, null);
                 Add(map, l, specKey, dept, dept, l.Spec, null);
@@ -106,7 +108,7 @@ namespace ILC.TargetPlugin
             return result;
         }
 
-        public static List<TargetRow> Rows(List<Line> lines, List<List<Line>> past, double limit)
+        public static List<TargetRow> Rows(List<Line> lines, List<List<Line>> past, double limit, params string[] departments)
         {
             past = past.Where(m => m.Count > 0).ToList();
             var shares = past.Count > 0 ? Shares(lines, past, limit) : new List<Share>();
@@ -119,9 +121,9 @@ namespace ILC.TargetPlugin
             Func<IEnumerable<Line>, int> patients = ls => ls.Select(l => l.Patient).Where(p => p.Length > 0).Distinct(StringComparer.Ordinal).Count();
 
             var rows = new List<TargetRow>();
-            foreach (var dept in new[] { "OPD", "ER" })
+            foreach (var dept in departments)
             {
-                var mine = lines.Where(l => l.Er == (dept == "ER")).ToList();
+                var mine = lines.Where(l => l.Dept == dept).ToList();
                 if (patients(mine) > 0 || mine.Sum(l => l.Charge) != 0)
                     rows.Add(new TargetRow { Level = "Department", Spec = dept, Name = dept, Patients = patients(mine), Charge = mine.Sum(l => l.Charge), Share = sum(s => s.Dept == dept && s.Doc == null) });
             }

@@ -18,7 +18,7 @@ import { dataSourcesInfo } from "../../../.power/schemas/appschemas/dataSourcesI
 import { SystemusersService } from "../../generated/services/SystemusersService";
 import { roleFromDataverseRoles } from "../../domain/securityRoles";
 import type { Person } from "../../domain/types";
-import { friendly, isGuid, must, text } from "./common";
+import { friendly, isGuid, must, retryRead, text } from "./common";
 
 interface UserRow { systemuserid: string; fullname?: string; systemuserroles_association?: { name?: string }[]; teammembership_association?: { teamid: string }[] }
 interface TeamRow { teamid: string; teamroles_association?: { name?: string }[] }
@@ -28,7 +28,7 @@ async function readPages<T>(what: string, table: string, options: { filter?: str
   const client = getClient(dataSourcesInfo), out: T[] = [];
   let skipToken: string | undefined;
   for (let page = 0; page < maxPages; page++) {
-    const r = await client.retrieveMultipleRecordsAsync<T>(table, { ...options, maxPageSize: 5000, ...(skipToken ? { skipToken } : {}) });
+    const at = skipToken, r = await retryRead(() => client.retrieveMultipleRecordsAsync<T>(table, { ...options, maxPageSize: 5000, ...(at ? { skipToken: at } : {}) }));
     if (!r.success) throw new Error(`${what} could not be read from Dataverse: ${friendly(r.error?.message)}`);
     out.push(...(r.data || []));
     skipToken = r.skipToken;
@@ -63,7 +63,7 @@ export async function readUsersById(ids: string[]): Promise<Person[]> {
   const wanted = [...new Set(ids.filter(isGuid))], out = new Map<string, Person>();
   for (let i = 0; i < wanted.length; i += 50) {
     const chunk = wanted.slice(i, i + 50);
-    const r = must("People", await SystemusersService.getAll({ select: ["systemuserid", "fullname", "isdisabled"], filter: chunk.map((x) => `systemuserid eq ${x}`).join(" or ") }));
+    const r = must("People", await retryRead(() => SystemusersService.getAll({ select: ["systemuserid", "fullname", "isdisabled"], filter: chunk.map((x) => `systemuserid eq ${x}`).join(" or ") })));
     (r || []).forEach((u) => out.set(u.systemuserid.toLowerCase(), { id: u.systemuserid, name: text(u.fullname).trim() || "Unknown user", role: "none", inactive: !!u.isdisabled }));
   }
   return wanted.map((id) => out.get(id.toLowerCase()) ?? { id, name: "Unknown user", role: "none", inactive: true });

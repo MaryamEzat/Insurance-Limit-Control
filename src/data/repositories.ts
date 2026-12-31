@@ -43,7 +43,7 @@ export interface UserRepository {
 }
 
 /** Collections in Setup that hold records with an `id`. */
-export type SetupCollection = "accounts" | "buMappings" | "departmentMappings" | "careUnits" | "rules" | "subscriptions" | "actionTypes";
+export type SetupCollection = "accounts" | "buMappings" | "departmentMappings" | "careUnits" | "rules" | "subscriptions" | "actionTypes" | "teams" | "teamMembers";
 /** Single-value settings. */
 export type SetupSingleton = "defaults" | "general";
 
@@ -99,7 +99,8 @@ export interface RefreshOutcome { daily: number; alertsCreated: number; alertsEx
 
 /** System-created and user-created operational records (feature 30-35, 50). */
 export interface OperationsRepository {
-  load(): Promise<Operations>;
+  /** `monthKnown`: the rows may be read before it, but days are worked out after it (the month on the screens is set by then). */
+  load(monthKnown?: Promise<unknown>): Promise<Operations>;
   /**
    * Admin-only "Refresh now" (Dataverse only): store the calculated Daily results (one per limit rule and date, written as
    * an update when it exists) and the alerts of that day that are not stored yet. The normal writer is a Power Automate flow.

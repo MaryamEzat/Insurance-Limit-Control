@@ -75,18 +75,20 @@ function NoAccess() {
 function Root() {
   const c = useApp();
   if (c.noAccess) return <NoAccess />;
-  if (c.error) return <div className="loading"><div className="card" style={{ maxWidth: 560 }}><h2>Insurance Limit Control could not load</h2><p className="note" style={{ marginTop: 8 }}>{c.error}</p></div></div>;
+  if (c.error) return <div className="loading"><div className="card" style={{ maxWidth: 560 }}><h2>Insurance Limit Control could not load</h2><p className="note" style={{ marginTop: 8 }}>{c.error}</p><div style={{ marginTop: 12 }}><Button kind="primary" icon="refresh" onClick={c.reload}>Try again</Button></div></div></div>;
   if (c.loading || !c.data || !c.base) return <div className="loading"><div><div className="spinner" /><p>Loading Insurance Limit Control…</p></div></div>;
   const screen = c.perms.screens.includes(c.screen) ? c.screen : c.perms.screens[0];
   const V = screen ? SCREEN[screen] : NoScreens;
   // These screens show figures from the service lines; showing the summary figures meanwhile would be misleading.
   const needsLines = ["status", "drivers", "drill", "patients", "overview", "actions"].includes(screen || "");
-  const waits = c.linesLoading && needsLines;
+  // The Inpatient lines come after the OPD & ER lines. Overview and Actions show every group, so they wait for both.
+  const needsInpatient = needsLines && (c.sel.group !== "OPD_ER" || screen === "overview" || screen === "actions");
+  const waits = needsLines && (c.linesLoading || (needsInpatient && c.inpLoading));
   // With no lines there is nothing to show: say so instead of showing zeros.
-  const failed = !!c.linesError && needsLines;
+  const problem = (needsLines && c.linesError) || (needsInpatient && c.inpError) || "";
   return (
     <>
-      <Shell><ErrorBoundary key={c.entry}>{failed ? <div className="card" role="alert"><h2>The service lines could not be loaded</h2><p className="note" style={{ marginTop: 8 }}>{c.linesError} Reload the page to try again.</p></div> : waits ? <div className="loading"><div><div className="spinner" /><p>Loading the service lines…</p></div></div> : <V key={`${c.scenario.id}-${screen}`} />}</ErrorBoundary></Shell>
+      <Shell><ErrorBoundary key={c.entry}>{problem ? <div className="card" role="alert"><h2>The service lines could not be loaded</h2><p className="note" style={{ marginTop: 8 }}>{problem}</p><div style={{ marginTop: 12 }}><Button kind="primary" icon="refresh" onClick={c.reload}>Try again</Button></div></div> : waits ? <div className="loading"><div><div className="spinner" /><p>{c.linesLoading ? "Loading the service lines…" : "Loading the inpatient lines…"}</p></div></div> : <V key={`${c.scenario.id}-${screen}`} />}</ErrorBoundary></Shell>
       {c.actionDraft && <ActionForm pre={c.actionDraft} onClose={() => c.setActionDraft(null)} />}
       <ActionTray />
       {c.subscriptionDraft && <RowAlertForm draft={c.subscriptionDraft} onClose={() => c.setSubscriptionDraft(null)} />}

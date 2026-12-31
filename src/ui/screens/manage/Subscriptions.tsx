@@ -1,12 +1,12 @@
 import { shortDay } from "../../../domain/calendar";
 import { useState, type ReactNode } from "react";
-import { ALERT_LABEL, ALERTS_GO_TO, SEND_WHEN_TYPES, FIELD, GROUP_LABEL, LIMIT_GROUPS, SUBSCRIPTION_TYPE_LABEL, valName } from "../../../domain/constants";
+import { ALERT_LABEL, SEND_WHEN_TYPES, FIELD, GROUP_LABEL, LIMIT_GROUPS, SUBSCRIPTION_TYPE_LABEL, valName } from "../../../domain/constants";
 import { hasLevel, isDoctorLevel, sameSubscription } from "../../../domain/engine/alerts";
 import type { AlertSubscription, AlertType, Scope, ScopeField } from "../../../domain/types";
 import { useData, type LogChange } from "../../../state/AppStore";
 import { Button, Card, Empty, Errors, Modal, PageHead, Select } from "../../components/primitives";
 import { Pagination, usePagination } from "../../components/Pagination";
-import { audiencePeople } from "../../../domain/engine/alerts";
+import { insurancePeople } from "../../../domain/engine/alerts";
 import { FormSummary, useFormErrors } from "../../components/validation";
 
 const LEVELS: ScopeField[] = ["spec", "doc", "dx", "svc"];
@@ -104,7 +104,7 @@ export function SubscriptionForm({ rec, onClose }: { rec?: AlertSubscription; on
   const LABELS = { type: "Type", scope: "Scope", sendWhen: "Send when", people: "People", time: "Send time", active: "Active" } as const;
   // What is wrong with each field (shown under it, in red, once the person has been through the field or pressed Save).
   // Alerts go to the Insurance team: the recipients are set to the team's people, not chosen.
-  const team = audiencePeople(ALERTS_GO_TO, c.people, "All").map((p) => p.id);
+  const team = insurancePeople(c.people).map((p) => p.id);
   const v = useFormErrors({
     sendWhen: !f.sendWhen && "Please choose when this alert should be sent.",
     // SQL snapshots give exact unique patients only for one service of one doctor (one source row): a specialty or a doctor

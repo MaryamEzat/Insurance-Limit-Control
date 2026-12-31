@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { avg, int } from "../../../domain/format";
 import { loadScenarioRules, loadTargets, matches, saveRuleTargets, saveScenarioRule, setScenarioRuleOn, targetLabel, type Direction, type LookAt, type ScenarioRule, type TargetRow } from "../../../data/dataverse/scenarioRulesDataverse";
 import { targetsDay } from "../../../data/dataverse/targetsDataverse";
+import { teamOptions } from "../../../domain/teams";
 import { useData, type LogChange } from "../../../state/AppStore";
 import { Button, Card, Empty, Modal, NumberInput, Segmented, Select, TextInput } from "../../components/primitives";
 import { Pagination, usePagination } from "../../components/Pagination";
@@ -29,6 +30,7 @@ export function ScenarioRules() {
   }, []);
   useEffect(() => { void load(); }, [load]);
   const pg = usePagination(rules || [], "");
+  const typeName = (id: string) => c.data.setup.actionTypes.find((t) => t.id === id)?.name || "Unknown action type";
 
   const toggle = async (r: ScenarioRule) => {
     setConfirm(null);
@@ -48,7 +50,7 @@ export function ScenarioRules() {
           : !rules ? <Empty title="Loading…" icon="bell" />
           : !rules.length ? <Empty title="No scenario rules yet" icon="bell">{admin ? "Add one to be alerted about specialties or doctors far from their target." : "An Admin adds them here."}</Empty> : (
             <div className="tw"><table className="dt" data-scenario-rules>
-              <thead><tr><th>Name</th><th>Code</th><th>Look at</th><th>Who</th><th>Condition</th><th className="n">Min patients</th><th>On/Off</th>{admin && <th></th>}</tr></thead>
+              <thead><tr><th>Name</th><th>Code</th><th>Look at</th><th>Who</th><th>Condition</th><th className="n">Min patients</th><th>Action</th><th>Send to</th><th>On/Off</th>{admin && <th></th>}</tr></thead>
               <tbody>{pg.rows.map((r) => (
                 <tr key={r.id}>
                   <td>{r.name}</td>
@@ -57,6 +59,8 @@ export function ScenarioRules() {
                   <td style={{ maxWidth: 260 }}>{who(r)}</td>
                   <td className="nw">{condition(r)}</td>
                   <td className="n">{int(r.minPatients)}</td>
+                  <td>{r.actionTypeId ? typeName(r.actionTypeId) : "—"}</td>
+                  <td>{r.sendTo ? c.names.team(r.sendTo) : "—"}</td>
                   <td>{admin
                     ? <button type="button" className={"chip sm " + (r.on ? "ok" : "")} aria-label={`Turn ${r.on ? "off" : "on"} ${r.name}`} disabled={!r.on && !r.targets} onClick={() => setConfirm(r)}>{r.on ? "On" : "Off"}</button>
                     : <span className={"chip sm " + (r.on ? "ok" : "muted")}>{r.on ? "On" : "Off"}</span>}</td>
@@ -94,7 +98,9 @@ function ScenarioRuleForm({ editing, rules, onClose, onSaved }: { editing: Editi
   const [by, setBy] = useState<"pct" | "average">(rec && rec.average != null ? "average" : "pct");
   const [pct, setPct] = useState<number | "">(rec?.pct ?? "");
   const [average, setAverage] = useState<number | "">(rec?.average ?? "");
+  const [sendTo, setSendTo] = useState(rec?.sendTo || "");
   const [min, setMin] = useState<number | "">(rec ? rec.minPatients : 10);
+  const [actionTypeId, setActionTypeId] = useState(rec?.actionTypeId || "");
   const [data, setData] = useState<{ lookAt: LookAt; rows: TargetRow[] } | null>(null);
   const [day, setDay] = useState("");
   const [error, setError] = useState("");
@@ -112,6 +118,15 @@ function ScenarioRuleForm({ editing, rules, onClose, onSaved }: { editing: Editi
   const rows = data?.lookAt === lookAt ? data.rows : null;
 
   const value = by === "pct" ? pct : average;
+  const types = c.data.setup.actionTypes, typeName = (x: string) => types.find((t) => t.id === x)?.name || "Unknown action type";
+  const typeOptions = types.filter((t) => t.active || t.id === actionTypeId).map((t) => [t.id, t.active ? t.name : `${t.name} (inactive)`] as [string, string]).sort((a, b) => a[1].localeCompare(b[1]));
+  if (actionTypeId && !types.some((t) => t.id === actionTypeId)) typeOptions.unshift([actionTypeId, typeName(actionTypeId)]);
+  /** The type suggests its owner team for Send to; it can be changed afterwards. No action leaves Send to as it is. */
+  const pickType = (x: string) => {
+    setActionTypeId(x);
+    const owner = types.find((t) => t.id === x)?.owner;
+    if (owner && c.data.setup.teams.some((t) => t.active && t.id === owner)) setSendTo(owner);
+  };
   const v = useFormErrors({
     name: !name.trim() ? "Please enter a name." : rules.some((r) => r.id !== id && norm(r.name) === norm(name)) && "Another rule already has this name.",
     value: numberError(value, { what: by === "pct" ? "a percentage" : "an average", above: 0 }),
@@ -130,10 +145,10 @@ function ScenarioRuleForm({ editing, rules, onClose, onSaved }: { editing: Editi
   const save = async () => {
     if (!v.check() || saving) return;
     setSaving(true);
-    const rule = { name: name.trim(), code: code.trim(), on, lookAt, direction, pct: condNow.pct, average: condNow.average, minPatients: condNow.minPatients };
+    const rule = { name: name.trim(), code: code.trim(), on, lookAt, direction, pct: condNow.pct, average: condNow.average, minPatients: condNow.minPatients, sendTo, actionTypeId };
     let notice = "";
     const ok = await c.writeAndLog("Save", async () => {
-      // While the targets change, the rule is Off: it is switched On only after every link row is written.
+      // While the targets change, the rule is Off: it is switched On only after every row is written.
       let saved = await saveScenarioRule(linksChange ? { ...rule, on: false } : rule, id);
       let failed = "";
       if (linksChange) {
@@ -143,12 +158,12 @@ function ScenarioRuleForm({ editing, rules, onClose, onSaved }: { editing: Editi
           if (rule.on) saved = await saveScenarioRule(rule, saved);
         } catch (e) {
           failed = message(e);
-          notice = `"${rule.name}" was saved switched Off, because its ${lookAt.toLowerCase()} list could not be saved in full (${failed}). Open Edit, check the ticked items and save again.`;
+          notice = `"${rule.name}" was saved switched Off, because its ${lookAt.toLowerCase()} list could not be saved in full (${failed}). Open Edit, check the list and save again.`;
         }
       }
       const record = rule.code || rule.name;
-      const describe = (r: Pick<ScenarioRule, "name" | "code" | "on" | "lookAt" | "direction" | "pct" | "average" | "minPatients">) =>
-        `${r.name} · ${r.lookAt} · ${condition(r)} · min ${r.minPatients} · ${r.on ? "On" : "Off"}`;
+      const describe = (r: Pick<ScenarioRule, "name" | "code" | "on" | "lookAt" | "direction" | "pct" | "average" | "minPatients" | "sendTo" | "actionTypeId">) =>
+        `${r.name} · ${r.lookAt} · ${condition(r)} · min ${r.minPatients}${r.actionTypeId ? ` · action ${typeName(r.actionTypeId)}` : ""}${r.sendTo ? ` · to ${c.names.team(r.sendTo)}` : ""} · ${r.on ? "On" : "Off"}`;
       const changes: LogChange[] = id
         ? [{ event: "Scenario rule changed", recordType: "Scenario rule", record, field: "Rule", old: describe(rec!), new: describe({ ...rule, on: failed ? false : rule.on }) }]
         : [{ event: "Scenario rule added", recordType: "Scenario rule", record, field: "Rule", old: "", new: describe({ ...rule, on: failed ? false : rule.on }) }];
@@ -186,6 +201,8 @@ function ScenarioRuleForm({ editing, rules, onClose, onSaved }: { editing: Editi
           ? <NumberInput label="Percent from target" value={pct} onChange={setPct} min={0} {...v.f("value")} />
           : <NumberInput label="Average (SAR)" value={average} onChange={setAverage} min={0} {...v.f("value")} />}
         <NumberInput label="Minimum patients" value={min} onChange={setMin} min={0} step={1} {...v.f("min")} />
+        <Select label="Action (optional)" value={actionTypeId} onChange={pickType} options={[["", "No action"] as [string, string]].concat(typeOptions)} />
+        <Select label="Send to (optional)" value={sendTo} onChange={setSendTo} options={[["", "Not chosen"] as [string, string]].concat(teamOptions(c.data.setup.teams, sendTo))} />
       </div>
       <div style={{ margin: "12px 0" }}>
         <Segmented label="On or off" value={on ? "on" : "off"} onChange={(x) => setOn(x === "on")} options={[["off", "Off"], ["on", "On"]]} />

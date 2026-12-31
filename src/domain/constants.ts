@@ -56,20 +56,6 @@ export const isExpected = (t: AlertType) => t === "expectedWarning" || t === "ex
 
 export const FIELD: Record<ScopeField, string> = { spec: "Specialty", doc: "Doctor", dx: "Diagnosis", svc: "Service" };
 
-export const TEAMS = ["Insurance", "OPD Coordinators", "Contact Center", "CRM Campaigns", "Management"];
-export const AUDIENCES = ["Insurance team", "OPD Coordinators of the BU", "Contact Center lead", "CRM Campaign Manager", "Management"];
-export const TEAM_AUDIENCE: Record<string, string> = {
-  Insurance: "Insurance team",
-  "OPD Coordinators": "OPD Coordinators of the BU",
-  "Contact Center": "Contact Center lead",
-  "CRM Campaigns": "CRM Campaign Manager",
-  Management: "Management",
-};
-/** Instant alerts and daily summaries go to the Insurance team: nobody is chosen per subscription. */
-export const ALERTS_GO_TO = "Insurance team";
-/** Clinical governance: doctor-level figures only go to these audiences. */
-export const DOCTOR_LEVEL_AUDIENCES = ["Insurance team", "OPD Coordinators of the BU"];
-
 /** Security roles. Doctor-level data and doctor-level subscriptions are for the Insurance team and OPD Coordinators only. */
 export const ROLE_LABEL: Record<RoleKey, string> = { admin: "Admin", analyst: "User", viewer: "View only", none: "No access", coord: "OPD Coordinator", mgmt: "Management", cc: "Contact Center" };
 export const DOCTOR_LEVEL_ROLES: RoleKey[] = ["admin", "analyst", "coord"];

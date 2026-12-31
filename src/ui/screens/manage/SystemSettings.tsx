@@ -2,14 +2,14 @@ import { useMemo, useState, type ReactNode } from "react";
 import { isoToDay, shortDay } from "../../../domain/calendar";
 import { FIELD, GROUP_LABEL, GROUP_UNIT, LIMIT_GROUPS } from "../../../domain/constants";
 import { codeRegistry, validateDotcareCode, type UnmappedCode } from "../../../domain/engine/mapping";
-import { exclude } from "../../../domain/engine/serviceLines";
+import { exclude, MEDICINE_PRICE_CAP, splitInpatient } from "../../../domain/engine/serviceLines";
 import { int } from "../../../domain/format";
 import type { LimitGroup } from "../../../domain/types";
 import { useData, useViewState, type SetupOp } from "../../../state/AppStore";
 import { Icon, type IconName } from "../../icons";
 import { Button, Card, Chip, Empty, Kpi, PageHead, SearchBox, Select } from "../../components/primitives";
 import { LIVE_ACCOUNT_NAMES } from "../../../config/accounts";
-import { AccountForm, BuMappingForm, C1Form, CareUnitForm, DepartmentMappingForm, PlanningForm, SETTING_LABEL, SettingForm, ThresholdForm, TypeForm } from "./SetupForms";
+import { AccountForm, BuMappingForm, C1Form, CareUnitForm, DepartmentMappingForm, PlanningForm, SETTING_LABEL, SettingForm, TeamForm, TeamMemberForm, ThresholdForm, TypeForm } from "./SetupForms";
 
 const per = (g: LimitGroup) => (GROUP_UNIT[g] === "night" ? "per patient-night" : "per unique patient");
 
@@ -19,6 +19,7 @@ const SECTIONS: SectionDef[] = [
   { id: "accounts", title: "Insurance accounts", icon: "briefcase", card: "Insurance companies and their exact Dotcare account codes.", note: "The insurance company with its Dotcare account code. Codes must match Dotcare exactly and be unique." },
   { id: "bus", title: "Business units", icon: "hospital", card: "Dotcare codes for the existing Business Unit table.", note: "Business units come from the existing Dataverse Business Unit table (businessunit, read only here). That table has no Dotcare code, so the code is kept in the Insurance Limit Control mapping." },
   { id: "depts", title: "Departments and care units", icon: "layers", card: "Limit group of each department code, and the units every charge line is attributed to.", note: "Each department code from the source (Dotcare or SQL) maps to one limit group; there is no separate Department table. Care units carry the unit code on every charge line, so INP and ICU charges are attributed by unit, never by amount." },
+  { id: "teams", title: "Teams", icon: "users", card: "The teams that own actions and receive alerts, and their members.", note: "The teams that own actions and receive alerts. A team is deactivated, not deleted." },
   { id: "types", title: "Action types", icon: "target", card: "Types, owner teams and scope offered when someone creates an action.", note: "Types offered when someone creates an action." },
   { id: "feed", title: "Data feed", icon: "database", card: "Refresh, backfill and data-quality counters.", note: "The simulated Dotcare feed for this data set and how each data-quality case is treated." },
 ];
@@ -136,21 +137,25 @@ function Section({ sec }: { sec: SectionDef }) {
   const matches = (active: boolean | undefined, ...values: string[]) =>
     (filter.status === "all" || (active == null ? "missing" : active ? "active" : "inactive") === filter.status)
     && values.join(" ").toLowerCase().includes(filter.query.trim().toLowerCase());
-  const accounts = s.accounts.filter(a => matches(a.active, a.name, a.dotcareCode, a.ownerTeam));
+  const accounts = s.accounts.filter(a => matches(a.active, a.name, a.dotcareCode, c.names.teamOfCode(a.ownerTeam)));
   const bus = c.data.bus.flatMap(b => {
     const mappings = s.buMappings.filter(m => m.businessUnitId === b.id);
     return (mappings.length ? mappings : [undefined]).filter(m => matches(m?.active, b.name, m?.dotcareCode ?? "")).map(m => ({ b, m }));
   });
   const departments = s.departmentMappings.filter(m => matches(m.active, m.name, m.dotcareCode, GROUP_LABEL[m.limitGroup]));
   const units = s.careUnits.filter(u => matches(u.active, u.name, u.dotcareCode, GROUP_LABEL[u.limitGroup]));
-  const types = s.actionTypes.filter(t => matches(t.active, t.name, t.owner));
-  const counts: Record<string, number> = { accounts: accounts.length, bus: bus.length, depts: departments.length + units.length, types: types.length };
+  const types = s.actionTypes.filter(t => matches(t.active, t.name, c.names.team(t.owner)));
+  const membersOf = (id: string) => s.teamMembers.filter(m => m.active && m.teamId === id).map(m => m.userName).sort((a, b) => a.localeCompare(b));
+  const teams = s.teams.filter(t => matches(t.active, t.name, t.code, ...membersOf(t.id))).sort((a, b) => a.name.localeCompare(b.name));
+  const members = s.teamMembers.filter(m => matches(m.active, m.userName, c.names.team(m.teamId))).sort((a, b) => c.names.team(a.teamId).localeCompare(c.names.team(b.teamId)) || a.userName.localeCompare(b.userName));
+  const counts: Record<string, number> = { accounts: accounts.length, bus: bus.length, depts: departments.length + units.length, types: types.length, teams: teams.length };
   const E = ({ on }: { on: () => void }) => <td className="n"><Button size="xs" icon="edit" onClick={on}>Edit</Button></td>;
   const q = c.base.quality, bf = c.data.feed.backfill;
   const add: Record<string, ReactNode> = {
     accounts: <Button kind="primary" icon="plus" onClick={() => setForm(<AccountForm onClose={close} />)}>Add account</Button>,
     bus: <Button kind="primary" icon="plus" onClick={() => setForm(<BuMappingForm onClose={close} />)}>Map a BU code</Button>,
     depts: <><Button icon="plus" onClick={() => setForm(<DepartmentMappingForm onClose={close} />)}>Map a department code</Button><Button kind="primary" icon="plus" onClick={() => setForm(<CareUnitForm onClose={close} />)}>Add care unit</Button></>,
+    teams: <><Button icon="plus" onClick={() => setForm(<TeamMemberForm onClose={close} />)}>Add member</Button><Button kind="primary" icon="plus" onClick={() => setForm(<TeamForm onClose={close} />)}>Add team</Button></>,
     types: <Button kind="primary" icon="plus" onClick={() => setForm(<TypeForm onClose={close} />)}>Add action type</Button>,
   };
   const active = (on: boolean) => (on ? <Chip tone="ok" sm>Active</Chip> : <Chip sm>Inactive</Chip>);
@@ -170,17 +175,20 @@ function Section({ sec }: { sec: SectionDef }) {
         </>}
         {tab === "accounts" && table(accounts.length > 0,
           <table className="dt"><thead><tr><th>Account</th><th>{c.live ? "Account code" : "Dotcare account code"}</th><th>Owner team</th><th>Active</th><th className="n">Rules</th><th></th></tr></thead>
-            <tbody>{accounts.map((a) => <tr key={a.id}><td><b>{a.name}</b></td><td className="code">{a.dotcareCode}</td><td>{a.ownerTeam}</td><td>{active(a.active)}</td><td className="n">{s.rules.filter((r) => r.accountId === a.id).length}</td>{c.live ? <td></td> : <E on={() => setForm(<AccountForm rec={a} onClose={close} />)} />}</tr>)}</tbody></table>)}
+            <tbody>{accounts.map((a) => <tr key={a.id}><td><b>{a.name}</b></td><td className="code">{a.dotcareCode}</td><td>{c.names.teamOfCode(a.ownerTeam)}</td><td>{active(a.active)}</td><td className="n">{s.rules.filter((r) => r.accountId === a.id).length}</td>{c.live ? <td></td> : <E on={() => setForm(<AccountForm rec={a} onClose={close} />)} />}</tr>)}</tbody></table>)}
         {tab === "bus" && table(bus.length > 0,
           <table className="dt"><thead><tr><th>Business unit</th><th>Source</th><th>Dotcare BU code</th><th>Mapping active</th><th></th></tr></thead>
             <tbody>{bus.map(({ b, m }) => m ? <tr key={m.id}><td><b>{b.name}</b></td><td className="note">Dataverse · businessunit</td><td className="code">{m.dotcareCode}</td><td>{active(m.active)}</td><E on={() => setForm(<BuMappingForm rec={m} onClose={close} />)} /></tr> : <tr key={b.id}><td><b>{b.name}</b></td><td className="note">Dataverse · businessunit</td><td><Chip tone="warn" sm>No Dotcare code</Chip></td><td>—</td><td></td></tr>)}</tbody></table>)}
         {tab === "depts" && table(departments.length > 0,
           <table className="dt" data-departments><thead><tr><th>Department</th><th>Department code</th><th>Limit group</th><th>Counted per</th><th>Active</th><th></th></tr></thead>
             <tbody>{departments.map((m) => <tr key={m.id}><td><b>{m.name}</b></td><td className="code">{m.dotcareCode}</td><td>{GROUP_LABEL[m.limitGroup]}</td><td>{GROUP_UNIT[m.limitGroup] === "night" ? "Patient-night" : "Unique patient"}</td><td>{active(m.active)}</td><E on={() => setForm(<DepartmentMappingForm rec={m} onClose={close} />)} /></tr>)}</tbody></table>)}
+        {tab === "teams" && table(teams.length > 0,
+          <table className="dt" data-teams><thead><tr><th>Team</th><th>Code</th><th>Members</th><th>Teams chat ID</th><th>Active</th><th></th></tr></thead>
+            <tbody>{teams.map((t) => <tr key={t.id}><td><b>{t.name}</b></td><td className="code">{t.code}</td><td>{membersOf(t.id).join(", ") || "—"}</td><td style={{ maxWidth: 220, overflowWrap: "anywhere" }}>{t.teamsChatId || "—"}</td><td>{active(t.active)}</td><E on={() => setForm(<TeamForm rec={t} onClose={close} />)} /></tr>)}</tbody></table>)}
         {tab === "types" && table(types.length > 0,
           <table className="dt"><thead><tr><th>Name</th><th>Owner team</th><th>Scope fields</th><th>Direction</th><th className="n">Due days</th><th>Active</th><th></th></tr></thead>
-            <tbody>{types.map((t) => <tr key={t.id}><td><b>{t.name}</b></td><td>{t.owner}</td><td>{t.scope.map((k) => FIELD[k]).join(", ") || "—"}</td><td>{t.direction}</td><td className="n">{t.dueDays}</td><td>{active(t.active)}</td><E on={() => setForm(<TypeForm rec={t} onClose={close} />)} /></tr>)}</tbody></table>)}
-        {tab === "feed" && c.source === "snapshot" && (c.linesLoading ? <Empty title="Loading the service lines…" /> : c.serviceLines ? <LinesFeed /> : <SnapshotFeed />)}
+            <tbody>{types.map((t) => <tr key={t.id}><td><b>{t.name}</b></td><td>{c.names.team(t.owner)}</td><td>{t.scope.map((k) => FIELD[k]).join(", ") || "—"}</td><td>{t.direction}</td><td className="n">{t.dueDays}</td><td>{active(t.active)}</td><E on={() => setForm(<TypeForm rec={t} onClose={close} />)} /></tr>)}</tbody></table>)}
+        {tab === "feed" && c.source === "snapshot" && (c.linesLoading || c.inpLoading ? <Empty title="Loading the service lines…" /> : c.serviceLines ? <LinesFeed /> : <SnapshotFeed />)}
         {tab === "feed" && c.source !== "snapshot" && <div>
           <div className="kpis"><Kpi label="Last refresh" value={`${shortDay(c.asof)}, 23:00`} icon="refresh" sub="Simulated Dotcare feed" /><Kpi label="Backfill" value={bf ? "Loaded" : "Not used"} icon="database" sub={bf ? `${shortDay(bf[0])} to ${shortDay(bf[1])}` : "Teaching data set"} /><Kpi label="Charge lines in feed" value={int(q.total)} icon="doc" sub="All days in this data set" /><Kpi label="Left out: unmapped codes" value={int(q.unmappedLines)} icon="link" tone={q.unmappedLines ? "warn" : "ok"} sub={`SAR ${int(q.unmappedCharge)} not counted until mapped`} /></div>
           <h3 style={{ margin: "16px 0 8px", fontSize: 15 }}>Data-quality counters</h3>
@@ -189,6 +197,13 @@ function Section({ sec }: { sec: SectionDef }) {
           <p className="note" style={{ marginTop: 8 }}>{int(q.cancelled)} cancelled lines are left out and {int(q.credit)} credit notes reduce the charge.</p>
         </div>}
       </Card>
+      {tab === "teams" && (
+        <Card title="Team members" icon="users">
+          {members.length ? <div className="tw"><table className="dt" data-team-members><thead><tr><th>Person</th><th>Team</th><th>Active</th><th></th></tr></thead>
+            <tbody>{members.map((m) => <tr key={m.id}><td><b>{m.userName}</b></td><td>{c.names.team(m.teamId)}</td><td>{active(m.active)}</td><E on={() => setForm(<TeamMemberForm rec={m} onClose={close} />)} /></tr>)}</tbody></table></div>
+            : <Empty title={s.teamMembers.length ? "No matching members" : "No team members yet"} />}
+        </Card>
+      )}
       {tab === "depts" && (
         <Card title="Care units" sub="Each charge line carries its unit code. INP and ICU charges are attributed by this code, never inferred from the amount." icon="bed">
           {units.length ? <div className="tw"><table className="dt" data-units><thead><tr><th>Unit</th><th>Dotcare unit code</th><th>Limit group</th><th>Active</th><th></th></tr></thead>
@@ -210,6 +225,8 @@ function LinesFeed() {
   const missing = Array.from({ length: last }, (_, k) => k + 1).filter((d) => !days.has(d));
   const codesOf = (g: "OPD_ER" | "INP_ICU") => new Set(L.codes.filter((q) => !q.deactivated && q.accountId === c.sel.accountId && q.group === g).map((q) => q.code.toLowerCase()));
   const excluded = exclude(L.set.opd, codesOf("OPD_ER")).concat(exclude(L.set.inp, codesOf("INP_ICU"))).filter((l) => l.excluded).length;
+  // The excluded codes are marked first, so a line is given one reason only.
+  const split = splitInpatient(exclude(L.set.inp, codesOf("INP_ICU"))), left = split.left, noPrice = L.set.inp.filter((l) => l.cls === "Medication" && l.price == null).length;
   return (
     <div data-lines-feed>
       <div className="kpis">
@@ -225,6 +242,12 @@ function LinesFeed() {
           ["No specialty", lines.filter((l) => !l.spec).length, "Counted, and shown as Unknown in the Drill-down."],
           ["No doctor", lines.filter((l) => !l.doc).length, "Counted, and shown as Unknown in the Drill-down."],
           ["On the exclusion list", excluded, "Not charged and not listed. The patient and the night are still counted."],
+          ["Inpatient: package lines", left.package.length, "Outside the INP and ICU limits, with no night."],
+          ["Inpatient: package days without a paid night", left.packageDay.length, "Outside the INP and ICU limits."],
+          ["Inpatient: one-day cases", left.oneDay.length, "No package and no paid Accommodation in the visit: the whole visit is outside the INP and ICU limits."],
+          ["Inpatient: medicines above SAR " + MEDICINE_PRICE_CAP, left.medicine.length, "Not charged. The night is still counted."],
+          ["Inpatient: rooms the contract does not state", split.PENDING.lines.length, "IMCU, Nursery, Isolation and ICU Isolation: in neither limit until Bupa confirms them in writing."],
+          ["Inpatient: medicines without a unit price", noPrice, "Counted, because the price cannot be checked."],
         ] as [string, number, string][]).map((r) => <tr key={r[0]}><td>{r[0]}</td><td className="n"><b>{int(r[1])}</b></td><td>{r[2]}</td></tr>)}</tbody></table></div>
       <p className="note" style={{ marginTop: 8 }}>All accounts and business units are counted here. The lines are read when the app opens: reload to read new ones.</p>
     </div>

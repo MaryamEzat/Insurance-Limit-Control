@@ -30,6 +30,7 @@ export const Ilc_scenariorulesstatuscode = {
 export type Ilc_scenariorulesstatuscode = keyof typeof Ilc_scenariorulesstatuscode;
 
 export interface Ilc_scenariorulesBase {
+  "ilc_ActionTypeId@odata.bind"?: string;
   ilc_averagefrom?: number;
   ilc_direction?: Ilc_scenariorulesilc_direction;
   ilc_ison?: boolean;
@@ -40,6 +41,7 @@ export interface Ilc_scenariorulesBase {
   ilc_names?: string;
   ilc_rulecode?: string;
   ilc_scenarioruleid: string;
+  "ilc_SendToTeamId@odata.bind"?: string;
   ilc_targetpct?: number;
   importsequencenumber?: number;
   overriddencreatedon?: string;
@@ -55,10 +57,12 @@ export interface Ilc_scenariorules extends Ilc_scenariorulesBase {
   createdon?: string;
   createdonbehalfbyname?: string;
   createdonbehalfbyyominame: string;
+  ilc_actiontypeidname?: string;
   ilc_directionname?: string;
   ilc_isonname?: string;
   ilc_limitgroupname?: string;
   ilc_lookatname?: string;
+  ilc_sendtoteamidname?: string;
   modifiedbyname?: string;
   modifiedbyyominame: string;
   modifiedon?: string;
@@ -76,6 +80,10 @@ export interface Ilc_scenariorules extends Ilc_scenariorulesBase {
   _createdby_value?: string;
   createdonbehalfby?: object;
   _createdonbehalfby_value?: string;
+  ilc_actiontypeid?: object;
+  _ilc_actiontypeid_value?: string;
+  ilc_sendtoteamid?: object;
+  _ilc_sendtoteamid_value?: string;
   modifiedby?: object;
   _modifiedby_value?: string;
   modifiedonbehalfby?: object;

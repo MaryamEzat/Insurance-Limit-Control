@@ -14,6 +14,7 @@
  * There is no Department table (17 Dec data model): source department codes map straight to a limit group in
  * SetupRepository.departmentMappings.
  */
+import { retryRead } from "./common";
 import { BusinessunitsService } from "../../generated/services/BusinessunitsService";
 import type { BusinessUnit, Person } from "../../domain/types";
 import type { ReferenceDataRepository } from "../repositories";
@@ -25,7 +26,7 @@ export class DataverseReferenceRepository implements ReferenceDataRepository {
 
   async listBusinessUnits(): Promise<BusinessUnit[]> {
     if (!this.live.units) return this.fallback.listBusinessUnits();
-    const r = await BusinessunitsService.getAll({ select: ["businessunitid", "name", "isdisabled"], orderBy: ["name asc"] });
+    const r = await retryRead(() => BusinessunitsService.getAll({ select: ["businessunitid", "name", "isdisabled"], orderBy: ["name asc"] }));
     if (!r.success) throw new Error("Business Units could not be loaded from Dataverse: " + (r.error?.message || "unknown error"));
     return (r.data || []).map((b) => ({ id: b.businessunitid, name: b.name, active: !b.isdisabled }));
   }

@@ -8,9 +8,10 @@ import { SCENARIOS } from "../src/data/mock/scenarios";
 import { MOCK_BUSINESS_UNITS } from "../src/data/mock/seedSetup";
 import { STATUS_LABEL, summaryTypeAt } from "../src/domain/constants";
 import { teachingInpIcu, teachingOpdEr } from "../src/data/mock/teaching";
-import { audiencePeople, operationalAlerts, peopleFor, subscriptionsFor } from "../src/domain/engine/alerts";
+import { isTeam, teamOptions } from "../src/domain/teams";
+import { insurancePeople, operationalAlerts, peopleFor, subscriptionsFor } from "../src/domain/engine/alerts";
 import { scheduledMessages } from "../src/domain/engine/summaries";
-import { MOCK_PEOPLE } from "../src/data/mock/seedSetup";
+import { MOCK_PEOPLE, MOCK_TEAMS } from "../src/data/mock/seedSetup";
 import { mkRule } from "../src/data/mock/seedSetup";
 import { filterLines, totals } from "../src/domain/engine/drill";
 import { recipientChanges, recipientEdits } from "../src/data/dataverse/recipientDiff";
@@ -20,7 +21,7 @@ import { unitResolver } from "../src/domain/engine/mapping";
 import { buildReadModel, ruleKey, staySummaries } from "../src/domain/engine/readModel";
 import { assess, mix, planningModel, stockBySpecialty } from "../src/domain/engine/recovery";
 import { simulateExecution } from "../src/domain/engine/execution";
-import { ALERT_LABEL, DOCTOR_LEVEL_AUDIENCES, DOCTOR_LEVEL_ROLES, GROUP_LABEL } from "../src/domain/constants";
+import { ALERT_LABEL, DOCTOR_LEVEL_ROLES, GROUP_LABEL } from "../src/domain/constants";
 import { ILC_ROLE_NAMES, roleFromDataverseRoles } from "../src/domain/securityRoles";
 import { permsFor } from "../src/domain/permissions";
 import { ACTION_LEVEL } from "../src/data/dataverse/choices";
@@ -66,7 +67,7 @@ check("ICU average example: 1,020,000 ÷ 150 nights = 6,800", near(calculateIcuA
   const settings = ["rules", "subscriptions", "settings", "activity", "mapping"];
   check("Perms Admin: Monitor + Settings, every change", ["overview", "status", "drill", "alerts", ...settings].every((x) => pa.screens.includes(x as never)) && pa.editSetup && pa.ack && pa.createAction);
   check("Perms User: Monitor, acknowledge and actions, no Settings", ["overview", "status", "drill", "alerts"].every((x) => pu.screens.includes(x as never)) && !settings.some((x) => pu.screens.includes(x as never)) && !pu.editSetup && pu.ack && pu.createAction);
-  check("Perms View only: Monitor read only, doctor rows", ["overview", "status", "drill", "alerts"].every((x) => pv.screens.includes(x as never)) && !settings.some((x) => pv.screens.includes(x as never)) && !pv.editSetup && !pv.ack && !pv.createAction && !pv.team && !pv.editPlan && !pv.approvePlan && !pv.closeMonth && !pv.doneTasks && !pv.requestNextMonth && !pv.flex && pv.cuts.includes("doc"));
+  check("Perms View only: Monitor read only, doctor rows", ["overview", "status", "drill", "alerts"].every((x) => pv.screens.includes(x as never)) && !settings.some((x) => pv.screens.includes(x as never)) && !pv.editSetup && !pv.ack && !pv.createAction && !pv.teams.length && !pv.editPlan && !pv.approvePlan && !pv.closeMonth && !pv.doneTasks && !pv.requestNextMonth && !pv.flex && pv.cuts.includes("doc"));
   check("Perms View only: later-phase screens never", permsFor("viewer", true).screens.length === 4);
   check("Perms none: nothing", pn.screens.length === 0 && permsFor("none", true).screens.length === 0 && !pn.editSetup && !pn.ack && !pn.createAction && pn.tabs.length === 0);
   check("Perms: unknown role id is nothing", permsFor("someone").screens.length === 0 && !permsFor("someone").ack);
@@ -197,16 +198,17 @@ check("ICU average example: 1,020,000 ÷ 150 nights = 6,800", near(calculateIcuA
       check("Recipients: without changes there is nothing to read", recipientEdits([U1, U2], [U2, U1]).added.length === 0 && recipientEdits([U1, U2], [U2, U1]).removed.length === 0);
     }
 
-    /* ---------- Drill-down alert popup: who "Send to" stands for ---------- */
+    /* ---------- Teams: rows of the Team table, matched by code ---------- */
     {
-      const ids = (a: string, buId: string, people = MOCK_PEOPLE) => audiencePeople(a, people, buId).map((q) => q.id).join();
-      check("Send to: the Insurance team is the Admin and User roles", ids("Insurance team", "bu-ahj") === "u-admin,u-ins1,u-ins2");
-      check("Send to: OPD Coordinators of the BU are the coordinators of that business unit", ids("OPD Coordinators of the BU", "bu-ahj") === "u-coord-ahj" && ids("OPD Coordinators of the BU", "bu-2") === "u-coord-bu2");
-      check("Send to: for every business unit all OPD Coordinators are included", ids("OPD Coordinators of the BU", "All") === "u-coord-ahj,u-coord-bu2");
-      check("Send to: a coordinator without a business unit (the live directory has none) is included", ids("OPD Coordinators of the BU", "bu-source", [{ id: "c1", name: "C", role: "coord" }]) === "c1");
-      check("Send to: a disabled person is never included", ids("Insurance team", "bu-ahj", [{ id: "a", name: "A", role: "admin", inactive: true }, { id: "b", name: "B", role: "analyst" }]) === "b");
-      check("Send to: a group with no role behind it (CRM Campaign Manager) is empty", ids("CRM Campaign Manager", "bu-ahj") === "");
-      check("Send to: every doctor-level group is made of doctor-level roles", DOCTOR_LEVEL_AUDIENCES.every((a) => audiencePeople(a, MOCK_PEOPLE, "All").every((q) => DOCTOR_LEVEL_ROLES.includes(q.role))));
+      const ids = (people = MOCK_PEOPLE) => insurancePeople(people).map((q) => q.id).join();
+      check("Alerts go to the Insurance team: the Admin and User roles", ids() === "u-admin,u-ins1,u-ins2");
+      check("Alerts go to the Insurance team: a disabled person is never included", ids([{ id: "a", name: "A", role: "admin", inactive: true }, { id: "b", name: "B", role: "analyst" }]) === "b");
+      check("Alerts go to doctor-level roles only", insurancePeople(MOCK_PEOPLE).every((q) => DOCTOR_LEVEL_ROLES.includes(q.role)));
+      const renamed = MOCK_TEAMS.map((t) => ({ ...t, name: "Renamed " + t.name }));
+      const mine = (role: string) => renamed.filter((t) => isTeam(renamed, t.id, permsFor(role).teams)).map((t) => t.code).join();
+      check("Roles find their teams by code after a rename", mine("analyst") === "INSURANCE" && mine("coord:bu-ahj") === "OPD-COORD-BU,OPD-COORD" && mine("cc") === "CONTACT-CENTER" && mine("viewer") === "");
+      const off = MOCK_TEAMS.map((t) => (t.code === "MANAGEMENT" ? { ...t, active: false } : t)), id = off.find((t) => !t.active)!.id;
+      check("A team picker lists active teams by name, and the current one when inactive", !teamOptions(off).some(([x]) => x === id) && teamOptions(off, id).some(([x, n]) => x === id && n === "Management (inactive)") && teamOptions(off)[0][1] === "Contact Center lead");
     }
 
     /* ---------- Rule for all business units ---------- */

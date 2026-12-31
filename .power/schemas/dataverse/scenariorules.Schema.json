@@ -72,6 +72,22 @@
           "required": true,
           "maxLength": 100
         },
+        "ilc_actiontypeid": {
+          "type": "string",
+          "title": "Action type",
+          "x-ms-dataverse-attribute": "ilc_actiontypeid",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "ilc_ActionTypeId"
+        },
+        "ilc_actiontypeidname": {
+          "type": "string",
+          "title": "ilc_actiontypeidname",
+          "x-ms-dataverse-attribute": "ilc_actiontypeidname",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "ilc_ActionTypeIdName",
+          "x-ms-read-only": true,
+          "maxLength": 850
+        },
         "ilc_averagefrom": {
           "type": "string",
           "title": "Average from (SAR)",
@@ -248,6 +264,22 @@
           "x-ms-dataverse-primary-id": true,
           "required": true,
           "x-ms-keyType": "primary"
+        },
+        "ilc_sendtoteamid": {
+          "type": "string",
+          "title": "Send to",
+          "x-ms-dataverse-attribute": "ilc_sendtoteamid",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "ilc_SendToTeamId"
+        },
+        "ilc_sendtoteamidname": {
+          "type": "string",
+          "title": "ilc_sendtoteamidname",
+          "x-ms-dataverse-attribute": "ilc_sendtoteamidname",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "ilc_SendToTeamIdName",
+          "x-ms-read-only": true,
+          "maxLength": 200
         },
         "ilc_targetpct": {
           "type": "string",

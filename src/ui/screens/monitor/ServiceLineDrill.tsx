@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { loadExclusions, type ExclusionCode } from "../../../data/dataverse/exclusionsDataverse";
-import { loadPastMonth, loadServiceLines } from "../../../data/dataverse/serviceLinesDataverse";
-import { fmtDay, iso } from "../../../domain/calendar";
+import { loadServiceLines } from "../../../data/dataverse/serviceLinesDataverse";
+import { loadPluginTargets, type PluginTargets } from "../../../data/dataverse/targetsDataverse";
+import { fmtDay, fmtISO, iso } from "../../../domain/calendar";
 import { pathText, rowStatus, sameScope } from "../../../domain/engine/drill";
 import { RANK, registerValueNames, valName } from "../../../domain/constants";
 import { serviceValue } from "../../../domain/engine/snapshots";
 import { worse } from "../../../domain/engine/limits";
 import type { Scope } from "../../../domain/types";
 import { actionTypesFor } from "../act/ActionForms";
-import { exclude, inScope, lineCut, lineTotals, splitInpatient, targets, type InpatientLine, type LineLevel, type ServiceLine } from "../../../domain/engine/serviceLines";
+import { exclude, inScope, lineCut, lineTotals, splitInpatient, type InpatientLine, type LineLevel, type ServiceLine } from "../../../domain/engine/serviceLines";
 import { avg, int, sar, signed } from "../../../domain/format";
 import { useData } from "../../../state/AppStore";
 import { Icon } from "../../icons";
@@ -66,23 +67,18 @@ export function ServiceLineDrill() {
     return () => { live = false; };
   }, [from, to, inpatient, tries, shared]);
 
-  // Targets need the past months: the three before the monitored one, those that have lines.
-  const [history, setHistory] = useState<{ months: { name: string; lines: ServiceLine[] }[]; loading: boolean; error: string }>({ months: [], loading: true, error: "" });
+  // The targets the server plugin saved (ilc_target).
+  const [plugin, setPlugin] = useState<{ saved: PluginTargets | null; loading: boolean; error: string }>({ saved: null, loading: true, error: "" });
   useEffect(() => {
     let live = true;
     if (inpatient) return;
-    setHistory({ months: [], loading: true, error: "" });
-    const first = new Date(from + "T00:00:00Z");
-    const ranges = [3, 2, 1].map((back) => {
-      const a = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() - back, 1)), b = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() - back + 1, 0));
-      return { name: a.toLocaleString("en-GB", { month: "long", timeZone: "UTC" }), from: a.toISOString().slice(0, 10), to: b.toISOString().slice(0, 10) };
-    });
-    Promise.all(ranges.map((r) => loadPastMonth(r.from, r.to).then((lines) => ({ name: r.name, lines })))).then(
-      (months) => live && setHistory({ months: months.filter((m) => m.lines.length), loading: false, error: "" }),
-      (e) => live && setHistory({ months: [], loading: false, error: e instanceof Error ? e.message : String(e) }),
+    setPlugin({ saved: null, loading: true, error: "" });
+    loadPluginTargets().then(
+      (saved) => live && setPlugin({ saved, loading: false, error: "" }),
+      (e) => live && setPlugin({ saved: null, loading: false, error: e instanceof Error ? e.message : String(e) }),
     );
     return () => { live = false; };
-  }, [from, inpatient, tries]);
+  }, [inpatient, tries]);
 
   // The excluded codes are read each time the view opens. No figures until they are known.
   // With the shared lines, the codes read with them, so these figures and Limit status use the same exclusions.
@@ -111,15 +107,34 @@ export function ServiceLineDrill() {
   const total = useMemo(() => lineTotals(lines, inpatient), [lines, inpatient]);
   const limit = c.rule?.limit ?? null, min = c.data.setup.general.levelMin;
   const find = patient ? "" : q.trim().toLowerCase();
-  // Worked out on all OPD and ER lines, so the Department switch only picks rows and never changes a target.
-  const shares = useMemo(() => (inpatient || limit == null || !history.months.length ? [] : targets(current, history.months.map((m) => exclude(inScope(m.lines, c.sel.accountId, c.sel.buId), excluded)), limit)), [current, history.months, excluded, limit, inpatient, c.sel.accountId, c.sel.buId]);
+  // The plugin saves one set: its data day, OPD and ER together, under the newest limit rule. Any other view has no target.
+  const pluginFits = useMemo(() => {
+    const rule = c.rule, saved = plugin.saved;
+    if (inpatient || !rule || !saved?.count || saved.day !== to) return false;
+    const newest = c.data.setup.rules.every((r) => r.id === rule.id || r.status !== "Active" || r.group !== rule.group || r.from > to || (!!r.to && r.to < to) || r.from < rule.from);
+    return newest && inScope(read.lines, rule.accountId, rule.buId).length === data.lines.length;
+  }, [plugin.saved, inpatient, c.rule, c.data.setup.rules, to, read.lines, data.lines]);
   /** The share of the limit total that belongs to a row, or null when the row has no target (a service). */
   const shareOf = (spec: string | undefined, doc: string | undefined) => {
     // A target is for all the patients of a row, so it cannot be compared with the filtered ones.
-    if (patient) return null;
-    const mine = shares.filter((s) => (dept === "all" || s.dept === (dept === "er" ? "ER" : "OPD")) && (spec === undefined || s.spec === spec) && (doc === undefined ? s.doc === undefined : s.doc === doc));
-    return mine.length ? mine.reduce((t, s) => t + s.amount, 0) : null;
+    if (patient || !pluginFits) return null;
+    const saved = plugin.saved!;
+    if (spec === undefined) {
+      const depts = (["OPD", "ER"] as const).filter((d) => dept === "all" || d === dept.toUpperCase()).map((d) => saved.amount("Department", d, d)).filter((v): v is number => v != null);
+      return depts.length ? depts.reduce((t, v) => t + v, 0) : null;
+    }
+    // Specialties and doctors are saved for OPD and ER together only.
+    if (dept !== "all") return null;
+    return doc === undefined ? saved.amount("Specialty", spec, spec) : saved.amount("Doctor", spec, doc);
   };
+
+  const targetNote = plugin.loading ? "Loading the targets…"
+    : plugin.error ? "The targets could not be read: " + plugin.error
+    : !plugin.saved?.count ? "No targets: the server plugin has saved none yet."
+    : plugin.saved.day !== to ? `No targets for this day: they are saved for ${fmtISO(plugin.saved.day)} only.`
+    : !pluginFits ? "No targets for this account and business unit: they are saved for the newest limit rule only."
+    : dept !== "all" ? `Target: saved by the server plugin for ${fmtDay(c.asof)}. For one department only the total has a target.`
+    : `Target: saved by the server plugin for ${fmtDay(c.asof)}.`;
 
   const acts = c.data.ops.actions.filter((a) => a.accountId === c.sel.accountId && (a.buId === c.sel.buId || a.buId === "All") && a.group === group);
   const hot = !!c.m && RANK[worse(c.m.status, c.m.projStatus)] > 0;
@@ -208,7 +223,7 @@ export function ServiceLineDrill() {
       <p className="note" style={{ margin: "10px 0" }}>
         Calculated from the service lines, {fmtDay(1)} to {fmtDay(c.asof)}. Charge is the company share. Services on the exclusion list are not counted or listed. Unbilled lines are not separated yet.
         {patient && ` Showing only patient codes that contain "${q.trim()}".${inpatient ? "" : " Targets are hidden while this filter is on."}`}
-        {!inpatient && !patient && (history.loading ? " Loading the past months for the targets…" : history.error ? " The targets could not be calculated: " + history.error : history.months.length ? ` Target: the limit split by each specialty's and doctor's usual charge in ${history.months.map((m) => m.name).join(" and ")}.` : " There is no past month, so there are no targets.")}
+        {!inpatient && !patient && " " + targetNote}
         {inpatient && " ICU includes CCU, PICU, NICU and IMCU. Nights are counted from the Accommodation lines."}
       </p>
       {data.loading || codes.loading ? <Empty title="Loading the service lines…" />

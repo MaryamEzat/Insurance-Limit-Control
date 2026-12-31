@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { avg, int } from "../../../domain/format";
-import { loadScenarioRules, loadTargets, matches, saveRuleTargets, saveScenarioRule, setScenarioRuleOn, targetLabel, targetsDay, type Direction, type LookAt, type ScenarioRule, type TargetRow } from "../../../data/dataverse/scenarioRulesDataverse";
+import { loadScenarioRules, loadTargets, matches, saveRuleTargets, saveScenarioRule, setScenarioRuleOn, targetLabel, type Direction, type LookAt, type ScenarioRule, type TargetRow } from "../../../data/dataverse/scenarioRulesDataverse";
+import { targetsDay } from "../../../data/dataverse/targetsDataverse";
 import { useData, type LogChange } from "../../../state/AppStore";
 import { Button, Card, Empty, Modal, NumberInput, Segmented, Select, TextInput } from "../../components/primitives";
 import { Pagination, usePagination } from "../../components/Pagination";

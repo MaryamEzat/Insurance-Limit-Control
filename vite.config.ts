@@ -9,7 +9,7 @@ import { viteSingleFile } from "vite-plugin-singlefile";
 export default defineConfig({
   base: "./",
   plugins: [react(), viteSingleFile({ removeViteModuleLoader: true })],
-  server: { port: 3000, strictPort: true, host: "0.0.0.0", watch: { ignored: ["**/dist/**"] } },
+  server: { port: 3000, strictPort: true, host: "0.0.0.0", watch: { ignored: ["**/dist/**", "**/plugin/**"] } },
   build: {
     outDir: "dist",
     assetsInlineLimit: 100_000_000,

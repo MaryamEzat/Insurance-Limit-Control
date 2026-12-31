@@ -23,11 +23,11 @@ export interface Ilc_targetsBase {
   ilc_key: string;
   ilc_level?: string;
   ilc_patients?: number;
+  ilc_plugintarget?: number;
+  ilc_plugintargetperpatient?: number;
   ilc_specialty?: string;
-  ilc_targetamount?: number;
   ilc_targetid: string;
   ilc_targetname?: string;
-  ilc_targetperpatient?: number;
   importsequencenumber?: number;
   overriddencreatedon?: string;
   statecode: Ilc_targetsstatecode;

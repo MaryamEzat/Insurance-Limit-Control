@@ -11,7 +11,6 @@ import { Ilc_scenariorulesService } from "../../generated/services/Ilc_scenarior
 import { Ilc_scenarioruletargetsService } from "../../generated/services/Ilc_scenarioruletargetsService";
 import type { Ilc_scenarioruletargetsBase } from "../../generated/models/Ilc_scenarioruletargetsModel";
 import { Ilc_targetsService } from "../../generated/services/Ilc_targetsService";
-import { Ilc_generalsettingsService } from "../../generated/services/Ilc_generalsettingsService";
 import type { Ilc_scenariorulesBase } from "../../generated/models/Ilc_scenariorulesModel";
 import { asBase, bind, dateOnly, must, num, numOrNull, readAll, text, trunc } from "./common";
 
@@ -53,12 +52,12 @@ export const targetLabel = (t: { name: string; specialty: string }, lookAt: Look
 
 async function readTargets(filter: string): Promise<TargetRow[]> {
   const rows = await readAll("Targets", (o) => Ilc_targetsService.getAll(o), {
-    select: ["ilc_targetid", "ilc_key", "ilc_targetname", "ilc_specialty", "ilc_patients", "ilc_average", "ilc_targetperpatient", "ilc_isactive", "ilc_calculatedfor"],
+    select: ["ilc_targetid", "ilc_key", "ilc_targetname", "ilc_specialty", "ilc_patients", "ilc_average", "ilc_plugintargetperpatient", "ilc_isactive", "ilc_calculatedfor"],
     filter,
   });
   return rows.map((r) => ({
     id: r.ilc_targetid, key: text(r.ilc_key), name: text(r.ilc_targetname), specialty: text(r.ilc_specialty), patients: num(r.ilc_patients),
-    average: num(r.ilc_average), target: num(r.ilc_targetperpatient), active: !!r.ilc_isactive, day: dateOnly(r.ilc_calculatedfor) || "",
+    average: num(r.ilc_average), target: num(r.ilc_plugintargetperpatient), active: !!r.ilc_isactive, day: dateOnly(r.ilc_calculatedfor) || "",
   }));
 }
 
@@ -66,12 +65,6 @@ async function readTargets(filter: string): Promise<TargetRow[]> {
 export async function loadTargets(lookAt: LookAt): Promise<TargetRow[]> {
   const rows = await readTargets(`ilc_level eq '${lookAt}' and ilc_class eq 'OPDER'`);
   return [...new Map(rows.map((r) => [r.key, r] as const)).values()].sort((a, b) => targetLabel(a, lookAt).localeCompare(targetLabel(b, lookAt)));
-}
-
-/** The day the targets were last calculated for (System setting TargetsCalculatedFor), or "". */
-export async function targetsDay(): Promise<string> {
-  const r = await Ilc_generalsettingsService.getAll({ select: ["ilc_value"], filter: "ilc_name eq 'TargetsCalculatedFor'" });
-  return text(must("System settings", r)?.[0]?.ilc_value).trim();
 }
 
 export async function loadScenarioRules(): Promise<ScenarioRule[]> {

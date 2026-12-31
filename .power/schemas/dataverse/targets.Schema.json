@@ -164,6 +164,20 @@
           "x-ms-dataverse-type": "IntegerType",
           "x-ms-schema-name": "ilc_Patients"
         },
+        "ilc_plugintarget": {
+          "type": "string",
+          "title": "Plugin target",
+          "x-ms-dataverse-attribute": "ilc_plugintarget",
+          "x-ms-dataverse-type": "DecimalType",
+          "x-ms-schema-name": "ilc_PluginTarget"
+        },
+        "ilc_plugintargetperpatient": {
+          "type": "string",
+          "title": "Plugin target per patient",
+          "x-ms-dataverse-attribute": "ilc_plugintargetperpatient",
+          "x-ms-dataverse-type": "DecimalType",
+          "x-ms-schema-name": "ilc_PluginTargetPerPatient"
+        },
         "ilc_specialty": {
           "type": "string",
           "title": "Specialty",
@@ -171,13 +185,6 @@
           "x-ms-dataverse-type": "StringType",
           "x-ms-schema-name": "ilc_Specialty",
           "maxLength": 150
-        },
-        "ilc_targetamount": {
-          "type": "string",
-          "title": "Target amount",
-          "x-ms-dataverse-attribute": "ilc_targetamount",
-          "x-ms-dataverse-type": "DecimalType",
-          "x-ms-schema-name": "ilc_TargetAmount"
         },
         "ilc_targetid": {
           "type": "string",
@@ -196,13 +203,6 @@
           "x-ms-dataverse-type": "StringType",
           "x-ms-schema-name": "ilc_TargetName",
           "maxLength": 200
-        },
-        "ilc_targetperpatient": {
-          "type": "string",
-          "title": "Target per patient",
-          "x-ms-dataverse-attribute": "ilc_targetperpatient",
-          "x-ms-dataverse-type": "DecimalType",
-          "x-ms-schema-name": "ilc_TargetPerPatient"
         },
         "importsequencenumber": {
           "type": "string",
